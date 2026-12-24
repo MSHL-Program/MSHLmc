@@ -18,13 +18,12 @@
 .gradle
 build
 
-# Leaf
+# MSHL
 build-data/dev-imports.txt
-leaf-archived-patches/todo
 run
 
-leaf-api/build.gradle.kts
-leaf-server/build.gradle.kts
-leaf-server/src/minecraft
+mshl-api/build.gradle.kts
+mshl-server/build.gradle.kts
+mshl-server/src/minecraft
 paper-api
 paper-server

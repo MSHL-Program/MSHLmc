@@ -12,30 +12,24 @@ plugins {
 }
 
 if (!file(".git").exists()) {
-    // Leaf start - project setup
     val errorText = """
-        
-        =====================[ ERROR ]=====================
-         The Leaf project directory is not a properly cloned Git repository.
-         
-         In order to build Leaf from source you must clone
-         the Leaf repository using Git, not download a code
-         zip from GitHub.
-         
-         Built Leaf jars are available for download at
-         https://www.leafmc.one/download
-         
-         See https://github.com/PaperMC/Paper/blob/main/CONTRIBUTING.md
-         for further information on building and modifying Paper forks.
+
+        =====================[ 오류 ]=====================
+         이 폴더는 Git으로 복제한 저장소가 아닙니다.
+
+         MSHL을 소스에서 빌드하려면 GitHub에서 zip을 받지 말고
+         git clone으로 저장소를 복제해야 합니다.
+
+         빌드된 jar는 아래에서 받을 수 있습니다.
+         https://github.com/MSHL-Program/MSHLmc/releases
         ===================================================
     """.trimIndent()
-    // Leaf end - project setup
     error(errorText)
 }
 
-rootProject.name = "leaf"
+rootProject.name = "mshl"
 
-for (name in listOf("leaf-api", "leaf-server")) {
+for (name in listOf("mshl-api", "mshl-server")) {
     val projName = name.lowercase(Locale.ENGLISH)
     include(projName)
 }
