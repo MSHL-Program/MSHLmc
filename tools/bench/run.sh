@@ -33,8 +33,12 @@ if [ ! -d "$BASE" ]; then
   echo 'bench pregen' >&3; wait_for 'PREGEN DONE' out.log 600 || { finish; exit 1; }
   finish; cp -r world "$BASE"; rm -f "$BASE/session.lock"; echo "기준 월드 저장: $BASE"; exit 0
 fi
-for r in doDaylightCycle doWeatherCycle; do echo "gamerule $r false" >&3; done
 echo 'gamerule advance_time false' >&3; echo 'gamerule advance_weather false' >&3
+if [ "${SCENES:-}" = gen ]; then # 봇 없이 새 청크 900개를 만드는 시간을 잽니다. 첫 400개는 예열입니다.
+  echo 'bench gen warmup 1000 20' >&3; wait_for 'RESULT.*warmup' out.log 200 || { finish; exit 1; }
+  sleep 3; echo 'bench gen gen 2000 30' >&3; wait_for 'RESULT.*"gen"' out.log 300 || { finish; exit 1; }
+  finish; grep -o 'RESULT .*"gen".*' out.log | sed "s/RESULT {/{\"server\":\"$NAME\",/"; exit 0
+fi
 taskset -c "${BOT_CPUS:-3}" node "$HERE/bots.js" "$PORT" "$BOTS" <bin >bots.log 2>&1 & BP=$!
 for _ in $(seq 60); do [ "$(grep -c JOINED bots.log)" = "$BOTS" ] && break; sleep 1; done
 for scene in ${SCENES:-roam farm explore}; do

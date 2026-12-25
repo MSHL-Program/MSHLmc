@@ -55,6 +55,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         World world = Bukkit.getWorlds().getFirst();
         switch (args[0]) {
             case "pregen" -> pregen(world);
+            case "gen" -> generate(world, args[1], Integer.parseInt(args[2]), Integer.parseInt(args[3]));
             case "scene" -> scene(world, args[1]);
             case "start" -> {
                 count = loaded = generated = 0;
@@ -73,6 +74,18 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         for (int x = -28; x <= 28; x++) for (int z = -25; z <= 25; z++) all.add(world.getChunkAtAsync(x, z));
         java.util.concurrent.CompletableFuture.allOf(all.toArray(java.util.concurrent.CompletableFuture[]::new))
             .thenRun(() -> getLogger().info("PREGEN DONE " + all.size()));
+    }
+
+    /** 새 지역의 청크를 한 변이 size인 정사각형만큼 끝까지 만드는 시간을 잽니다. */
+    private void generate(World world, String name, int startX, int size) {
+        count = loaded = generated = 0;
+        wallStart = System.nanoTime();
+        cpuStart = os.getProcessCpuTime();
+        recording = true;
+        List<java.util.concurrent.CompletableFuture<Chunk>> all = new ArrayList<>();
+        for (int x = 0; x < size; x++) for (int z = 0; z < size; z++) all.add(world.getChunkAtAsync(startX + x, z));
+        java.util.concurrent.CompletableFuture.allOf(all.toArray(java.util.concurrent.CompletableFuture[]::new))
+            .thenRun(() -> stop(world, name));
     }
 
     private void scene(World world, String name) {
