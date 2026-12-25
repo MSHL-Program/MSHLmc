@@ -27,3 +27,6 @@ mshl-server/build.gradle.kts
 mshl-server/src/minecraft
 paper-api
 paper-server
+
+# 측정 도구
+node_modules

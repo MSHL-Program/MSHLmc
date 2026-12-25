@@ -1,0 +1,8 @@
+name: MshlBench
+version: '1'
+main: kr.maeshil.mshl.bench.BenchPlugin
+api-version: '1.21'
+commands:
+  bench:
+    description: 성능 측정
+    permission: mshl.bench

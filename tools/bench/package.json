@@ -1,0 +1,7 @@
+{
+  "name": "mshl-bench",
+  "private": true,
+  "description": "MSHL과 Paper의 성능을 비교하는 봇입니다.",
+  "license": "GPL-3.0-only",
+  "dependencies": { "minecraft-protocol": "^1.60.0" }
+}

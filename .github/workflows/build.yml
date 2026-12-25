@@ -1,0 +1,70 @@
+name: 빌드
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "릴리스로 올리기"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MC_VERSION: "1.21.11"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Git 설정
+        run: |
+          git config --global user.email "no-reply@github.com"
+          git config --global user.name "GitHub Actions"
+      - name: 패치 적용
+        run: ./gradlew applyAllPatches --stacktrace
+      - name: 테스트와 jar 빌드
+        run: ./gradlew :mshl-server:test :mshl-api:test :mshl-server:createMojmapPaperclipJar --continue --stacktrace
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+      - name: 이름 정리
+        run: mkdir out && cp mshl-server/build/libs/mshl-paperclip-*-mojmap.jar "out/mshl-$MC_VERSION-${{ github.run_number }}.jar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mshl-${{ env.MC_VERSION }}-${{ github.run_number }}
+          path: out/*.jar
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: 릴리스 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          (cd out && sha256sum *.jar > SHA256SUMS)
+          gh release create "$MC_VERSION-$BUILD" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "MSHL $MC_VERSION 빌드 $BUILD" \
+            --notes "Minecraft $MC_VERSION용 MSHL 빌드입니다. 처음 실행할 때 Mojang에서 서버 파일을 받아 패치합니다. 소스 코드는 이 태그에 있습니다."
