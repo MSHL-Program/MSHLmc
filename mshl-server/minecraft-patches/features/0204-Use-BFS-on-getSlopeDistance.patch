@@ -24,7 +24,7 @@ index e2ddb535d4253ce4b5cc1fb6c558b6acd6e7f56f..852fdfd6107dbff6c36b3b4fc45a5f92
          BlockState blockState = this.getBlockState(pos);
          FluidState fluidState = blockState.getFluidState();
 diff --git a/net/minecraft/world/level/material/FlowingFluid.java b/net/minecraft/world/level/material/FlowingFluid.java
-index 4f4eb5a8b24d6966c0c8a2406f9a2afa5cfe1708..a3931d7f420ba2216a0dabf3b4c18a016819c414 100644
+index af3d41aa18fc864970961ce788ecb23f03d1bbf2..b4d2b3c50be1b87a55f09882bee044ea3282bed9 100644
 --- a/net/minecraft/world/level/material/FlowingFluid.java
 +++ b/net/minecraft/world/level/material/FlowingFluid.java
 @@ -343,32 +343,124 @@ public abstract class FlowingFluid extends Fluid {

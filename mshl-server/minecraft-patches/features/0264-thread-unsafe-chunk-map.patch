@@ -81,10 +81,10 @@ index 887854b2c985310bc2ddcb8ff24cc93fd22b1886..980064656dfd5a95e8e962f65253f3e7
  
      // note: never call while inside the chunk system, this will absolutely break everything
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index 3ad909d9cec9fb7c32564d77f698812fac0734db..a0a0e1c87d62fa066fecec3481bbb41929f69997 100644
+index 7b960e6078d70df726d9aee61719faf8b18dcc69..39140f3e41779ef9392aef79bdbcad670a2fd9a4 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
-@@ -1967,6 +1967,8 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -1966,6 +1966,8 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
                      serverLevelTickingSemaphore.acquire();
                      tasks.add(
                          serverLevel.tickExecutor.submit(() -> {
@@ -93,7 +93,7 @@ index 3ad909d9cec9fb7c32564d77f698812fac0734db..a0a0e1c87d62fa066fecec3481bbb419
                              ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread currentThread = (ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread) Thread.currentThread();
                              currentThread.currentTickingServerLevel = serverLevel;
  
-@@ -1987,7 +1989,9 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -1986,7 +1988,9 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
              }
  
              while (!tasks.isEmpty()) {

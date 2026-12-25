@@ -5,7 +5,7 @@ Subject: [PATCH] Cache block state tags
 
 
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index 090c3538bf35a3e051bbe916d5a867cd6609489f..09dcb226cc93b16c11b8f888f275b837f5146c70 100644
+index 28c316e54723a97fbfdf2292924a5ae904d2332f..7b960e6078d70df726d9aee61719faf8b18dcc69 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
 @@ -1367,6 +1367,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa

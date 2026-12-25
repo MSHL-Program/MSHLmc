@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 16:19:09 +0000
+Subject: [PATCH] MSHL: Rebrand
+
+
+diff --git a/src/main/java/io/papermc/paper/ServerBuildInfo.java b/src/main/java/io/papermc/paper/ServerBuildInfo.java
+index c198304386e83edc2ec582fdf66d97d624004771..1f6f7c768eb84dff98224deeb579781141944a02 100644
+--- a/src/main/java/io/papermc/paper/ServerBuildInfo.java
++++ b/src/main/java/io/papermc/paper/ServerBuildInfo.java
+@@ -40,6 +40,12 @@ public interface ServerBuildInfo {
+      */
+     Key BRAND_LEAF_ID = Key.key("winds-studio", "leaf");
+     // Leaf end - Rebrand
++    // MSHL start - Rebrand
++    /**
++     * The brand id for MSHL.
++     */
++    Key BRAND_MSHL_ID = Key.key("mshl-program", "mshl");
++    // MSHL end - Rebrand
+ 
+     /**
+      * Gets the {@code ServerBuildInfo}.

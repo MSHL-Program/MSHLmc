@@ -6,10 +6,10 @@ Subject: [PATCH] SparklyPaper: Track each world MSPT
 Original project: https://github.com/SparklyPower/SparklyPaper
 
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index 73d7d62e69111a1bd26b2d34f6f19f1574a9fb68..c85f479e03f6ade33ca928b135b41658ecb597d5 100644
+index 3883ddabaa37d4b252ce89fb9ea6d73bab2798a1..15e1e243d1c44a92846f7093456121ff51144524 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
-@@ -1876,6 +1876,12 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -1875,6 +1875,12 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
              serverLevel.tick(hasTimeLeft);
              final long lastLevelTickTime = Util.getNanos() - levelTickStart;
              serverLevel.pwt$lastTickNanos = lastLevelTickTime; // Submit heaviest worlds first when worlds exceed PWT threads
