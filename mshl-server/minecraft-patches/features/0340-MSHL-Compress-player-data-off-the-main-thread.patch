@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 03:42:07 +0000
+Subject: [PATCH] MSHL: Compress player data off the main thread
+
+
+diff --git a/net/minecraft/world/level/storage/LevelStorageSource.java b/net/minecraft/world/level/storage/LevelStorageSource.java
+index d5e9190f0a6baffd2b08225f595ff4d7eb662e65..4a98664eaa102198941674174eef8ac4700fcdc8 100644
+--- a/net/minecraft/world/level/storage/LevelStorageSource.java
++++ b/net/minecraft/world/level/storage/LevelStorageSource.java
+@@ -523,6 +523,7 @@ public class LevelStorageSource {
+                 NbtIo.writeCompressed(tag, nbtBytes);
+             } catch (Exception var6) {
+                 LevelStorageSource.LOGGER.error("Failed to encode level {}", path, var6);
++                return; // MSHL - keep the last good file
+             }
+             org.dreeam.leaf.async.AsyncPlayerDataSaving.submit(() -> {
+                 try {
+diff --git a/net/minecraft/world/level/storage/PlayerDataStorage.java b/net/minecraft/world/level/storage/PlayerDataStorage.java
+index ebb8a700224cdf436e65a89f97a99032acb8286f..7a2c20bfbd4890fa4ea8089d51fd942ac5a39e7b 100644
+--- a/net/minecraft/world/level/storage/PlayerDataStorage.java
++++ b/net/minecraft/world/level/storage/PlayerDataStorage.java
+@@ -51,18 +51,26 @@ public class PlayerDataStorage {
+     // Leaf start - Async playerdata saving
+     public void save(String playerName, java.util.UUID uniqueId, String stringId, CompoundTag compoundTag) {
+         var nbtBytes = new it.unimi.dsi.fastutil.io.FastByteArrayOutputStream(65536);
+-        try {
+-            NbtIo.writeCompressed(compoundTag, nbtBytes);
++        // MSHL start - Compress player data off the main thread
++        // The tag may share data with live objects, so it is flattened to bytes here. Only gzip and file IO move to the other thread.
++        try (java.io.DataOutputStream out = new java.io.DataOutputStream(nbtBytes)) {
++            NbtIo.write(compoundTag, out);
+         } catch (Exception exception) {
+             LOGGER.warn("Failed to encode player data for {}", stringId, exception);
++            return; // keep the last good file
+         }
++        // MSHL end - Compress player data off the main thread
+         lockFor(uniqueId, playerName);
+         synchronized (PlayerDataStorage.this) {
+             org.dreeam.leaf.async.AsyncPlayerDataSaving.submit(() -> {
+                 try {
+                     Path path = this.playerDir.toPath();
+                     Path path1 = Files.createTempFile(path, stringId + "-", ".dat");
+-                    org.apache.commons.io.FileUtils.writeByteArrayToFile(path1.toFile(), nbtBytes.array, 0, nbtBytes.length, false);
++                    // MSHL start - Compress player data off the main thread
++                    try (java.io.OutputStream out = new java.util.zip.GZIPOutputStream(Files.newOutputStream(path1), 8192)) {
++                        out.write(nbtBytes.array, 0, nbtBytes.length);
++                    }
++                    // MSHL end - Compress player data off the main thread
+                     Path path2 = path.resolve(stringId + ".dat");
+                     Path path3 = path.resolve(stringId + ".dat_old");
+                     Util.safeReplaceFile(path2, path1, path3);

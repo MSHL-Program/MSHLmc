@@ -8,17 +8,19 @@ const bots = []
 
 function join (i) {
   const client = mc.createClient({ host: '127.0.0.1', port, username: 'Bot' + String(i).padStart(2, '0'), version: '1.21.11', auth: 'offline' })
-  const bot = { client, pos: null, home: null, t: 0 }
+  const bot = { client, pos: null, home: null, t: 0, chunks: new Set() }
   client.on('position', p => {
     const f = p.flags || {}
     const o = bot.pos || { x: 0, y: 0, z: 0 }
     bot.pos = { x: p.x + (f.x ? o.x : 0), y: p.y + (f.y ? o.y : 0), z: p.z + (f.z ? o.z : 0) }
     client.write('teleport_confirm', { teleportId: p.teleportId })
-    if (!bot.home || Math.hypot(bot.pos.x - o.x, bot.pos.z - o.z) > 30) { bot.home = { ...bot.pos }; bot.t = 0 }
+    // 서버가 위치를 되돌리면 실제 클라이언트처럼 그 위치에서 다시 출발합니다.
+    bot.home = { ...bot.pos }; bot.t = 0
     if (!bot.ready) { bot.ready = true; client.write('player_loaded', {}); console.log('JOINED', i) }
   })
   client.on('chunk_batch_finished', () => client.write('chunk_batch_received', { chunksPerTick: 64 }))
-  client.on('map_chunk', () => chunks++)
+  client.on('map_chunk', p => { chunks++; bot.chunks.add(p.x + ',' + p.z) })
+  client.on('unload_chunk', p => bot.chunks.delete(p.chunkX + ',' + p.chunkZ))
   client.on('kick_disconnect', p => console.log('KICK', i, JSON.stringify(p)))
   client.on('disconnect', p => console.log('KICK', i, JSON.stringify(p)))
   client.on('error', e => console.log('ERROR', i, e.message))
@@ -41,6 +43,8 @@ setInterval(() => {
       const a = b.t * 0.28 / r
       x += Math.cos(a) * r - r; z += Math.sin(a) * r
     }
+    // 아직 받지 못한 청크로는 들어가지 않고 기다립니다.
+    if (!b.chunks.has(Math.floor(x / 16) + ',' + Math.floor(z / 16))) { b.t--; continue }
     b.pos = { x, y, z }
     b.client.write('position', { x, y, z, flags: { onGround: false, hasHorizontalCollision: false } })
   }

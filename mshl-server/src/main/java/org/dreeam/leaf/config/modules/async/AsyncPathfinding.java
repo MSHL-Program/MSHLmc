@@ -20,6 +20,9 @@ public class AsyncPathfinding extends ConfigModules {
 
     @Override
     public void onLoaded() {
+        config.addComment(getBasePath(), """
+                실험 기능입니다. 몹의 길을 다른 스레드에서 계산합니다.
+                계산하는 동안 바뀐 블록을 읽을 수 있고, 몹이 길을 따라가기 시작하는 시점이 늦어질 수 있습니다.""");
         config.addComment(getBasePath() + ".reject-policy", """
                 대기열이 가득 찼을 때 새 작업을 처리하는 방법입니다.
                 FLUSH_ALL: 기다리던 작업을 모두 메인 스레드에서 처리합니다.

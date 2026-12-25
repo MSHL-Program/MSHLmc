@@ -38,7 +38,7 @@ public class AsyncPlayerDataSaving {
     }
 
     public static Optional<Future<?>> submit(Runnable runnable) {
-        if (!AsyncPlayerDataSave.enabled) {
+        if (!AsyncPlayerDataSave.enabled || IO_POOL == null || IO_POOL.isShutdown()) {
             runnable.run();
             return Optional.empty();
         } else {
