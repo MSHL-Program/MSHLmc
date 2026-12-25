@@ -1,10 +1,14 @@
-# Leaf license
+# MSHL 라이선스
 
-Leaf inherits licenses from upstream projects.
+MSHL은 GPL-3.0으로 배포합니다. 전문은 [LICENSE](LICENSE)에 있습니다.
 
-Paperweight files are licensed under [MIT](https://opensource.org/licenses/MIT) (included in `license/MIT.txt`).
-Patches are licensed under MIT, unless indicated differently in their header (some patches are licensed under [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html) (included in `license/GPL-3.0.txt`), [LGPL-3.0](https://www.gnu.org/licenses/lgpl-3.0.html) (included in `license/LGPL-3.0.txt`), or [Apache-2.0](https://www.apache.org/licenses/) (included in `license/Apache-2.0.txt`)).
-Certain patches are derived from other projects and retain the original licenses, as noted in the patch header.
-Binaries are licensed under GPL-3.0-only.
+MSHL은 [Leaf](https://github.com/Winds-Studio/Leaf)를 포크한 것이며, Leaf는 [Paper](https://github.com/PaperMC/Paper)를 기반으로 합니다.
+원본의 라이선스는 다음과 같이 그대로 유지합니다.
 
-Also see [PaperMC/Paper](https://github.com/PaperMC/Paper), [PaperMC/paperweight](https://github.com/PaperMC/paperweight), and the repositories of other dependencies used by this project for their respective licenses.
+- Leaf가 만든 패치는 따로 표시가 없으면 MIT를 따릅니다.
+- 다른 프로젝트에서 가져온 패치는 각 패치 머리말에 적힌 라이선스(GPL-3.0, LGPL-3.0, MIT, Apache-2.0)를 따릅니다.
+- 각 라이선스의 전문은 `licenses/` 폴더에 있습니다.
+- Leaf에 있던 AGPL-3.0 패치(TT20 렉 보정)는 MSHL에 포함하지 않습니다.
+
+MSHL은 Mojang, Microsoft, PaperMC와 관련이 없으며 이들의 승인을 받지 않았습니다.
+마인크래프트 서버 파일은 배포하지 않으며, 처음 실행할 때 Mojang에서 받아 패치합니다.

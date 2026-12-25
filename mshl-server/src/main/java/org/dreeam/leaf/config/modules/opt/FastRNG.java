@@ -22,34 +22,18 @@ public class FastRNG extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        config.addCommentRegionBased(getBasePath(), """
-                Use faster random generator?
-                Requires a JVM that supports Xoroshiro128PlusPlus.
-                Some JREs don't support this.""",
-            """
-                是否使用更快的随机生成器?
-                需要支持 Xoroshiro128PlusPlus 的 JVM.
-                一些 JRE 不支持此功能.""");
+        config.addComment(getBasePath(), """
+                더 빠른 난수 생성기를 사용합니다. 켜면 난수 결과가 바닐라와 달라집니다.
+                Xoroshiro128PlusPlus를 지원하는 자바가 필요하며, 일부 자바는 지원하지 않습니다.""");
 
         enabled = config.getBoolean(getBasePath() + ".enabled", enabled);
         enableForWorldgen = config.getBoolean(getBasePath() + ".enable-for-worldgen", enableForWorldgen,
-            config.pickStringRegionBased(
-                """
-                    Enable faster random generator for world generation.
-                    WARNING: This will affect world generation!!!""",
-                """
-                    是否为世界生成启用更快的随机生成器.
-                    警告: 此项会影响世界生成!!!"""));
+            """
+                월드 생성에도 더 빠른 난수 생성기를 사용합니다.
+                경고: 월드 생성 결과가 달라집니다.""");
         warnForSlimeChunk = config.getBoolean(getBasePath() + ".warn-for-slime-chunk", warnForSlimeChunk,
-            config.pickStringRegionBased(
-                "Warn if you are not using legacy random source for slime chunk generation.",
-                "是否在没有为史莱姆区块使用原版随机生成器的情况下进行警告."));
-        useLegacyForSlimeChunk = config.getBoolean(getBasePath() + ".use-legacy-random-for-slime-chunk", useLegacyForSlimeChunk, config.pickStringRegionBased(
-            """
-                Use legacy random source for slime chunk generation,
-                to follow vanilla behavior.""",
-            """
-                是否使用原版随机生成器来生成史莱姆区块."""));
+            "슬라임 청크에 바닐라 난수를 쓰지 않을 때 경고합니다.");
+        useLegacyForSlimeChunk = config.getBoolean(getBasePath() + ".use-legacy-random-for-slime-chunk", useLegacyForSlimeChunk, "슬라임 청크는 바닐라 난수로 계산해 바닐라와 같은 위치를 유지합니다.");
         if (enabled) {
             try {
                 Class.forName("org.dreeam.leaf.util.math.random.FasterRandomSource");

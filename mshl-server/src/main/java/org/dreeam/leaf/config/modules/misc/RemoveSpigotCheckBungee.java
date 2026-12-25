@@ -13,10 +13,6 @@ public class RemoveSpigotCheckBungee extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        enabled = config.getBoolean(getBasePath(), enabled, config.pickStringRegionBased("""
-                Enable player enter backend server through proxy
-                without backend server enabling its bungee mode.""",
-            """
-                使服务器无需打开 bungee 模式即可让玩家加入后端服务器."""));
+        enabled = config.getBoolean(getBasePath(), enabled, "뒤쪽 서버에서 번지 모드를 켜지 않아도 프록시를 거쳐 들어올 수 있게 합니다.");
     }
 }

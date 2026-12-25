@@ -18,20 +18,11 @@ public class Knockback extends ConfigModules {
     @Override
     public void onLoaded() {
         snowballCanKnockback = config.getBoolean(getBasePath() + ".snowball-knockback-players", snowballCanKnockback,
-            config.pickStringRegionBased(
-                "Make snowball can knockback players.",
-                "使雪球可以击退玩家."
-            ));
+            "눈덩이로 플레이어를 밀쳐 낼 수 있게 합니다. 켜면 바닐라와 동작이 달라집니다.");
         eggCanKnockback = config.getBoolean(getBasePath() + ".egg-knockback-players", eggCanKnockback,
-            config.pickStringRegionBased(
-                "Make egg can knockback players.",
-                "使鸡蛋可以击退玩家."
-            ));
+            "달걀로 플레이어를 밀쳐 낼 수 있게 합니다. 켜면 바닐라와 동작이 달라집니다.");
         canPlayerKnockbackZombie = config.getBoolean(getBasePath() + ".can-player-knockback-zombie", canPlayerKnockbackZombie,
-            config.pickStringRegionBased(
-                "Make players can knockback zombie.",
-                "使玩家可以击退僵尸."
-            ));
+            "플레이어가 좀비를 밀쳐 낼 수 있게 합니다. 끄면 바닐라와 동작이 달라집니다.");
         oldBlastProtectionKnockbackBehavior = config.getBoolean(getBasePath() + ".old-blast-protection-explosion-knockback", oldBlastProtectionKnockbackBehavior);
         useLegacyTrackerTicking =  config.getBoolean(getBasePath() + ".use-legacy-tracker-ticking", useLegacyTrackerTicking);
     }

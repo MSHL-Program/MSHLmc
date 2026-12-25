@@ -13,15 +13,11 @@ public class UnknownCommandMessage extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        unknownCommandMessage = config.getString(getBasePath() + ".unknown-command", unknownCommandMessage, config.pickStringRegionBased("""
-                Unknown command message, using MiniMessage format, set to "default" to use vanilla message,
-                placeholder:
-                <message>, show message of the command exception.
-                <detail>, shows detail of the command exception.""",
-            """
-                发送未知命令时的消息, 使用 MiniMessage 格式, 设置为 "default" 使用原版消息.
-                变量:
-                <message>, 显示命令错误所附提示消息.
-                <detail>, 显示命令错误详细信息."""));
+        unknownCommandMessage = config.getString(getBasePath() + ".unknown-command", unknownCommandMessage, """
+                없는 명령어를 입력했을 때 보여 줄 메시지입니다.
+                MiniMessage 형식을 사용하며, "default"로 두면 바닐라 메시지를 사용합니다.
+                사용할 수 있는 변수:
+                <message> - 명령어 오류 메시지
+                <detail> - 명령어 오류 상세 내용""");
     }
 }

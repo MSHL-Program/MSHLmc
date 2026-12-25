@@ -16,27 +16,17 @@ public class ConnectionMessage extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        config.addCommentRegionBased(getBasePath(), """
-                Connection message, using MiniMessage format, set to "default" to use vanilla join message.
-                available placeholders:
-                <player_name> - player name
-                <player_displayname> - player display name""",
-            """
-                自定义加入 & 退出消息 (MiniMessage 格式), 设置为 'default' 将使用原版消息.
-                可用的内置变量:
-                <player_name> - 玩家名称
-                <player_displayname> - 玩家显示名称""");
+        config.addComment(getBasePath(), """
+                접속·퇴장 메시지입니다. MiniMessage 형식을 사용하며, "default"로 두면 바닐라 메시지를 사용합니다.
+                사용할 수 있는 변수:
+                <player_name> - 플레이어 이름
+                <player_displayname> - 플레이어 표시 이름""");
 
         joinEnabled = config.getBoolean(getBasePath() + ".join.enabled", joinEnabled);
-        joinMessage = config.getString(getBasePath() + ".join.message", joinMessage, config.pickStringRegionBased(
-            "Join message of player",
-            "玩家加入服务器时的消息"
-        ));
+        joinMessage = config.getString(getBasePath() + ".join.message", joinMessage, "플레이어가 들어올 때 보여 줄 메시지입니다.");
 
         quitEnabled = config.getBoolean(getBasePath() + ".quit.enabled", quitEnabled);
-        quitMessage = config.getString(getBasePath() + ".quit.message", quitMessage, config.pickStringRegionBased(
-            "Quit message of player",
-            "玩家退出服务器时的消息"));
+        quitMessage = config.getString(getBasePath() + ".quit.message", quitMessage, "플레이어가 나갈 때 보여 줄 메시지입니다.");
 
         // Legacy compatibility
         // TODO: config migration

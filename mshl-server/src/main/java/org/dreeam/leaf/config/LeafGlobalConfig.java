@@ -5,14 +5,11 @@ import io.github.thatsmusic99.configurationmaster.api.ConfigSection;
 
 import java.io.File;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 public class LeafGlobalConfig {
 
     private static final String CURRENT_VERSION = "3.0";
-    private static final String CURRENT_REGION = Locale.getDefault().getCountry().toUpperCase(Locale.ROOT); // It will be in uppercase by default, just make sure
-    private static final boolean isCN = CURRENT_REGION.equals("CN");
 
     private static ConfigFile configFile;
 
@@ -22,20 +19,15 @@ public class LeafGlobalConfig {
         LeafConfig.loadConfigVersion(getString("config-version"), CURRENT_VERSION);
         configFile.set("config-version", CURRENT_VERSION);
 
-        configFile.addComments("config-version", pickStringRegionBased("""
-                Leaf Config
+        configFile.addComments("config-version", """
+                MSHL 설정 파일
 
-                Website: https://www.leafmc.one/
-                Docs: https://www.leafmc.one/docs/getting-started
-                GitHub Repo: https://github.com/Winds-Studio/Leaf
-                Discord: https://discord.com/invite/gfgAwdSEuM""",
-            """
-                Leaf 配置
+                플러그인에 문제가 생기면 아래 기능을 하나씩 꺼서 원인을 찾을 수 있습니다.
+                async 항목은 서버를 다시 시작해야 적용됩니다.
+                스레드 기능의 안전 근거는 docs/threading.md에 있습니다.
 
-                官网: https://www.leafmc.one/zh/
-                文档: https://www.leafmc.one/zh/docs/getting-started
-                GitHub 仓库: https://github.com/Winds-Studio/Leaf
-                QQ社区群: 619278377"""));
+                저장소: https://github.com/MSHL-Program/MSHLmc
+                원본: Leaf (https://github.com/Winds-Studio/Leaf), Paper (https://papermc.io)""");
 
         // Pre-structure to force order
         structureConfig();
@@ -198,25 +190,5 @@ public class LeafGlobalConfig {
 
     public void addComment(String path, String comment) {
         configFile.addComment(path, comment);
-    }
-
-    public void addCommentIfCN(String path, String comment) {
-        if (isCN) {
-            configFile.addComment(path, comment);
-        }
-    }
-
-    public void addCommentIfNonCN(String path, String comment) {
-        if (!isCN) {
-            configFile.addComment(path, comment);
-        }
-    }
-
-    public void addCommentRegionBased(String path, String en, String cn) {
-        configFile.addComment(path, isCN ? cn : en);
-    }
-
-    public String pickStringRegionBased(String en, String cn) {
-        return isCN ? cn : en;
     }
 }

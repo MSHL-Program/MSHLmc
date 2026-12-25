@@ -13,11 +13,8 @@ public class AfkCommand extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        enabled = config.getBoolean(getBasePath() + ".enabled", enabled, config.pickStringRegionBased("""
-                The AFK command based on Minecraft built-in idle-timeout mechanism
-                Rest of AFK settings are in the Purpur config""",
-            """
-                基于原版 idle-timeout 系统的 AFK 指令
-                剩余配置项在 Purpur 配置里"""));
+        enabled = config.getBoolean(getBasePath() + ".enabled", enabled, """
+                바닐라의 자리 비움 시간(idle-timeout)을 이용한 AFK 명령어입니다.
+                나머지 AFK 설정은 Purpur 설정에 있습니다.""");
     }
 }

@@ -18,12 +18,9 @@ public class DisableWorldDataSaving extends ConfigModules {
     @Override
     public void onLoaded() {
         worlds = config.getList(getBasePath() + ".worlds", worlds,
-            config.pickStringRegionBased("""
-                    Worlds listed here will skip world data persistence.
-                    Changes in chunks/entities remain in memory until unload/restart and are not written to disk.""",
-                """
-                    此处列出的世界将跳过世界数据持久化。
-                    区块/实体更改仅保留在内存中直到卸载或重启，不会写入磁盘。"""));
+            """
+                여기에 적은 월드는 디스크에 저장하지 않습니다.
+                청크와 엔티티의 변경 사항은 메모리에만 남고, 청크를 내리거나 서버를 다시 시작하면 사라집니다.""");
     }
 
     public static boolean shouldSkipSave(ServerLevel serverLevel) {

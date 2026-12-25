@@ -27,41 +27,15 @@ public class VanillaUsernameCheck extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        removeAllCheck = config.getBoolean(getBasePath() + ".remove-all-check", removeAllCheck, config.pickStringRegionBased("""
-                Remove Vanilla username check,
-                allowing all characters as username.
-                WARNING: UNSAFE, USE AT YOUR OWN RISK!""",
-            """
-                移除原版的用户名验证,
-                让所有字符均可作为玩家名.
-                警告: 完全移除验证非常不安全, 使用风险自负!"""));
-        enforceSkullValidation = config.getBoolean(getBasePath() + ".enforce-skull-validation", enforceSkullValidation, config.pickStringRegionBased("""
-                Enforce skull validation,
-                preventing skulls with invalid names from disconnecting the client.""",
-            """
-                强制启用头颅验证,
-                避免所有者带有特殊字符的头颅导致客户端掉线."""));
-        allowOldPlayersJoin = config.getBoolean(getBasePath() + ".allow-old-players-join", allowOldPlayersJoin, config.pickStringRegionBased("""
-                Allow old players to join the server after the username regex is changed,
-                even if their names don't meet the new requirements.""",
-            """
-                允许老玩家加入修改用户名验证正则后的服务器,
-                即使他们的用户名不满足修改后的正则."""));
-        useUsernameRegex = config.getBoolean(getBasePath() + ".use-username-regex", useUsernameRegex, config.pickStringRegionBased("""
-                Use username regex to validate usernames,
-                allowing only characters specified in the regex.""",
-            """
-                使用用户名正则来验证用户名,
-                只允许正则指定的字符."""));
-        String regexString = config.getString(getBasePath() + ".username-regex", defaultRegexString, config.pickStringRegionBased(
-            """
-            Username regex,
-            specifying the characters allowed in usernames.
-            Default: %s""".formatted(defaultRegexString),
-            """
-            用户名正则,
-            指定允许在用户名中使用的字符.
-            默认: %s""".formatted(defaultRegexString)));
+        removeAllCheck = config.getBoolean(getBasePath() + ".remove-all-check", removeAllCheck, """
+                바닐라의 닉네임 검사를 없애 모든 문자를 닉네임으로 허용합니다.
+                경고: 안전하지 않으므로 주의해서 사용해야 합니다.""");
+        enforceSkullValidation = config.getBoolean(getBasePath() + ".enforce-skull-validation", enforceSkullValidation, "머리 아이템의 이름을 검사해, 잘못된 이름의 머리 때문에 접속이 끊기는 일을 막습니다.");
+        allowOldPlayersJoin = config.getBoolean(getBasePath() + ".allow-old-players-join", allowOldPlayersJoin, "닉네임 정규식을 바꾼 뒤에도 기존 플레이어는 새 조건에 맞지 않더라도 들어올 수 있게 합니다.");
+        useUsernameRegex = config.getBoolean(getBasePath() + ".use-username-regex", useUsernameRegex, "정규식으로 닉네임을 검사해 정규식에 맞는 문자만 허용합니다.");
+        String regexString = config.getString(getBasePath() + ".username-regex", defaultRegexString, """
+                닉네임에 허용할 문자를 정하는 정규식입니다.
+                기본값: %s""".formatted(defaultRegexString));
         if (!regexString.isBlank()) {
             try {
                 usernameRegex = Pattern.compile(regexString);

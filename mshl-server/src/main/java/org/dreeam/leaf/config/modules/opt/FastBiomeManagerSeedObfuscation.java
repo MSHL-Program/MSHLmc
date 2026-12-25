@@ -19,14 +19,10 @@ public class FastBiomeManagerSeedObfuscation extends ConfigModules {
     @Override
     public void onLoaded() {
         enabled = config.getBoolean(getBasePath() + ".enabled", enabled,
-            config.pickStringRegionBased(
-                """
-                    Replace vanilla SHA-256 seed obfuscation in BiomeManager with XXHash.""",
-                """
-                    将原版 BiomeManager 的 SHA-256 种子混淆换成 XXHash."""));
+            """
+                BiomeManager의 시드 난독화를 SHA-256 대신 XXHash로 계산합니다.
+                켜면 바이옴 경계가 바닐라와 조금 달라집니다.""");
         seedObfuscationKey = config.getLong(seedObfKeyPath = getBasePath() + ".seed-obfuscation-key", seedObfuscationKey,
-            config.pickStringRegionBased(
-                "Seed obfuscation key for XXHash.",
-                "XXHash 的混淆种子."));
+            "XXHash에 사용할 난독화 키입니다.");
     }
 }

@@ -34,37 +34,23 @@ public class DynamicActivationofBrain extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        config.addCommentRegionBased(getBasePath(), """
-                Optimizes entity brains when
-                they're far away from the player""",
-            """
-                根据距离动态优化生物 AI""");
+        config.addComment(getBasePath(), """
+                플레이어에게서 멀리 있는 몹의 AI를 덜 자주 처리합니다.
+                켜면 멀리 있는 몹이 느리게 반응하므로 바닐라와 동작이 달라집니다.""");
 
         enabled = config.getBoolean(getBasePath() + ".enabled", enabled);
-        dontEnableIfInWater = config.getBoolean(getBasePath() + ".dont-enable-if-in-water", dontEnableIfInWater, config.pickStringRegionBased("""
-                After enabling this, non-aquatic entities in the water will not be affected by DAB.
-                This could fix entities suffocate in the water.""",
-            """
-                启用此项后, 在水中的非水生生物将不会被 DAB 影响.
-                可以避免距离玩家较远的生物在水里淹死."""));
-        startDistance = config.getInt(getBasePath() + ".start-distance", startDistance, config.pickStringRegionBased("""
-                This value determines how far away an entity has to be
-                from the player to start being effected by DEAR.""",
-            """
-                生物距离玩家多少格 DAB 开始生效"""));
-        maximumActivationPrio = config.getInt(getBasePath() + ".max-tick-freq", maximumActivationPrio, config.pickStringRegionBased("""
-                This value defines how often in ticks, the furthest entity
-                will get their pathfinders and behaviors ticked. 20 = 1s""",
-            """
-                最远处的实体每隔多少刻tick一次"""));
+        dontEnableIfInWater = config.getBoolean(getBasePath() + ".dont-enable-if-in-water", dontEnableIfInWater, """
+                켜면 물속에 있는 비수중 엔티티에는 이 기능을 적용하지 않습니다.
+                멀리 있는 몹이 물에서 익사하는 문제를 막을 수 있습니다.""");
+        startDistance = config.getInt(getBasePath() + ".start-distance", startDistance, "플레이어에게서 몇 블록 떨어진 몹부터 적용할지 정합니다.");
+        maximumActivationPrio = config.getInt(getBasePath() + ".max-tick-freq", maximumActivationPrio, "가장 멀리 있는 몹의 AI를 몇 틱마다 처리할지 정합니다. 20은 1초입니다.");
         activationDistanceMod = config.getInt(getBasePath() + ".activation-dist-mod", activationDistanceMod, """
             This value defines how much distance modifies an entity's
             tick frequency. freq = (distanceToPlayer^2) / (2^value)",
             If you want further away entities to tick less often, use 7.
             If you want further away entities to tick more often, try 9.""");
         blackedEntities = config.getList(getBasePath() + ".blacklisted-entities", blackedEntities,
-            config.pickStringRegionBased("A list of entities to ignore for activation",
-                "不会被 DAB 影响的实体列表"));
+            "이 기능을 적용하지 않을 엔티티 목록입니다.");
 
         startDistanceSquared = startDistance * startDistance;
     }

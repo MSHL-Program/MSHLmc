@@ -13,10 +13,9 @@ public class AsyncPlayerDataSave extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        config.addCommentRegionBased(getBasePath(), """
-                Make PlayerData saving asynchronously.""",
-            """
-                异步保存玩家数据.""");
+        config.addComment(getBasePath(), """
+                플레이어 데이터를 다른 스레드에서 저장합니다.
+                저장할 내용은 메인 스레드에서 만들고, 압축과 파일 쓰기만 다른 스레드에서 합니다.""");
 
         enabled = config.getBoolean(getBasePath() + ".enabled", enabled);
 

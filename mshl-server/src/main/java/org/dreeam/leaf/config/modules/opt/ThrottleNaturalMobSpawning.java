@@ -16,14 +16,11 @@ public class ThrottleNaturalMobSpawning extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        config.addCommentRegionBased(getBasePath(), """
-            Skip mob spawning for chunks with repeated failures at least `min-failed`.
-            Valid range for `spawn-chance` is 0.0 to 100.0.
-            Failure counter does not increment when reach spawn limits.""",
-            """
-            跳过区块中重复失败次数至少达到 `min-failed` 的生物生成.
-            `spawn-chance` 的有效范围为 0.0 到 100.0.
-            达到生成限制时, 失败计数器不会增加.""");
+        config.addComment(getBasePath(), """
+                생성 실패가 `min-failed`번 이상 반복된 청크에서는 몹 생성을 건너뜁니다.
+                `spawn-chance`는 0.0부터 100.0까지 설정할 수 있습니다.
+                생성 한도에 도달했을 때는 실패 횟수를 세지 않습니다.
+                켜면 몹 생성량이 줄어 바닐라와 동작이 달라집니다.""");
         enabled = config.getBoolean(getBasePath() + ".enabled", enabled);
         MobCategory[] categories = NaturalSpawner.SPAWNING_CATEGORIES;
         failedAttempts = new long[categories.length];

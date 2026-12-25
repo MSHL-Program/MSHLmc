@@ -16,11 +16,8 @@ public class DespawnTime extends ConfigModules {
     @Override
     public void onLoaded() {
         proactiveWeakLoading = config.getBoolean(getBasePath() + ".proactive-weak-loading-despawn", proactiveWeakLoading,
-            config.pickStringRegionBased("""
-                    Proactive despawn check for weak-loaded entities.
-                    This is an experimental feature.""",
-                """
-                    启用主动弱加载实体消失检查，
-                    这是一个实验性功能。"""));
+            """
+                실험 기능입니다. 일부만 불러온 청크의 엔티티도 디스폰을 확인합니다.
+                켜면 바닐라와 동작이 달라집니다.""");
     }
 }

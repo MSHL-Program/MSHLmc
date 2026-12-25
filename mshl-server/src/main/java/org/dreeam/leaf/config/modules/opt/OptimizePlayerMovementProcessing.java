@@ -13,9 +13,6 @@ public class OptimizePlayerMovementProcessing extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        enabled = config.getBoolean(getBasePath() + ".optimize-player-movement", enabled, config.pickStringRegionBased("""
-                Whether to optimize player movement processing by skipping unnecessary edge checks and avoiding redundant view distance updates.""",
-            """
-                是否优化玩家移动处理，跳过不必要的边缘检查并避免冗余的视距更新。"""));
+        enabled = config.getBoolean(getBasePath() + ".optimize-player-movement", enabled, "필요 없는 가장자리 확인과 중복된 시야 거리 갱신을 건너뛰어 플레이어 이동 처리를 줄입니다.");
     }
 }

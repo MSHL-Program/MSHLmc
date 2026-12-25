@@ -14,12 +14,8 @@ public class OptimizedPoweredRails extends ConfigModules {
     @Override
     public void onLoaded() {
         enabled = config.getBoolean(getBasePath(), enabled,
-            config.pickStringRegionBased(
-                """
-                    Whether to use optimized powered rails.
-                    The implementation is based on RailOptimization made by GitHub@FxMorin""",
-                """
-                    是否使用铁轨优化。
-                    优化实现基于 GitHub@FxMori 的 RailOptimization 模组。"""));
+            """
+                전동 레일 계산을 최적화합니다. GitHub@FxMorin의 RailOptimization을 바탕으로 만들었습니다.
+                켜면 레일의 블록 업데이트 순서가 바닐라와 달라집니다.""");
     }
 }

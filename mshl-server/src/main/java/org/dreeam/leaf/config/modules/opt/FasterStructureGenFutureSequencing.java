@@ -14,8 +14,6 @@ public class FasterStructureGenFutureSequencing extends ConfigModules {
     @Override
     public void onLoaded() {
         enabled = config.getBoolean(getBasePath() + ".faster-structure-gen-future-sequencing", enabled,
-            config.pickStringRegionBased(
-                "May cause the inconsistent order of future compose tasks.",
-                "更快的结构生成任务分段."));
+            "구조물 생성 작업을 더 빠르게 이어서 처리합니다. 작업이 완료되는 순서가 달라질 수 있습니다.");
     }
 }

@@ -13,12 +13,9 @@ public class ChatMessageSignature extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        enabled = config.getBoolean(getBasePath() + ".chat-message-signature", enabled, config.pickStringRegionBased("""
-                Whether or not enable chat message signature,
-                disable will prevent players to report chat messages.
-                And also disables the popup when joining a server without
-                'secure chat', such as offline-mode servers.""",
-            """
-                是否启用聊天签名, 禁用后玩家无法进行聊天举报."""));
+        enabled = config.getBoolean(getBasePath() + ".chat-message-signature", enabled, """
+                채팅 메시지 서명을 사용할지 정합니다.
+                끄면 플레이어가 채팅을 신고할 수 없고,
+                오프라인 모드처럼 보안 채팅이 없는 서버에 들어올 때 뜨는 안내 창도 사라집니다.""");
     }
 }

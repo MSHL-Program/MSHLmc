@@ -13,9 +13,6 @@ public class EnableCachedMTBEntityTypeConvert extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        enabled = config.getBoolean(getBasePath() + ".enable-cached-minecraft-to-bukkit-entitytype-convert", enabled, config.pickStringRegionBased("""
-                Whether to cache expensive CraftEntityType#minecraftToBukkit call.""",
-            """
-                是否缓存Minecraft到Bukkit的实体类型转换."""));
+        enabled = config.getBoolean(getBasePath() + ".enable-cached-minecraft-to-bukkit-entitytype-convert", enabled, "비용이 큰 CraftEntityType#minecraftToBukkit 결과를 저장해 두고 다시 사용합니다.");
     }
 }

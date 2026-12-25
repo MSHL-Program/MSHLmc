@@ -14,9 +14,6 @@ public class RemoveChangeNonEditableSignWarning extends ConfigModules {
     @Override
     public void onLoaded() {
         enabled = config.getBoolean(getBasePath() + ".remove-change-non-editable-sign-warning", enabled,
-            config.pickStringRegionBased(
-                "Enable to prevent console spam.",
-                "移除修改无法编辑的告示牌时输出的警告."
-            ));
+            "수정할 수 없는 표지판을 바꾸려 할 때 콘솔에 나오는 경고를 숨깁니다.");
     }
 }

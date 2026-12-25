@@ -19,13 +19,10 @@ public class MultithreadedTracker extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        config.addCommentRegionBased(getBasePath(), """
-                ** Experimental Feature **
-                Make entity tracking asynchronously, can improve performance significantly,
-                especially in some massive entities in small area situations.""", """
-                ** 实验性功能 **
-                异步实体跟踪,
-                在实体数量多且密集的情况下效果明显.""");
+        config.addComment(getBasePath(), """
+                실험 기능입니다.
+                누가 어떤 엔티티를 보는지 여러 스레드에서 계산합니다.
+                좁은 곳에 엔티티가 많을 때 효과가 있습니다.""");
 
         if (asyncMultithreadedTrackerInitialized) {
             config.getConfigSection(getBasePath());

@@ -32,14 +32,10 @@ public class RegionFormatConfig extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        config.addCommentRegionBased(getBasePath(), """
-                Linear is a region format that uses zstd compression instead of zlib.
-                This format saves about 50% of disk space.
-                Read Leaf docs before using!""",
-            """
-                Linear 是一种使用 zstd 压缩而非 ZLIB 的区域格式.
-                该格式可节省约 50% 的磁盘空间.
-                使用前请阅读 Leaf 文档!""");
+        config.addComment(getBasePath(), """
+                월드 파일의 저장 형식입니다. Linear는 zlib 대신 zstd로 압축해 디스크 용량을 약 50% 줄입니다.
+                경고: MCA가 아닌 형식은 다른 구동기나 월드 편집 도구에서 열 수 없습니다.
+                바꾸기 전에 반드시 월드를 백업해야 합니다.""");
 
         if (regionFormatLoaded) {
             config.getConfigSection(getBasePath());
@@ -48,9 +44,7 @@ public class RegionFormatConfig extends ConfigModules {
         regionFormatLoaded = true;
 
         regionFormatName = config.getString(getBasePath() + ".format-name", regionFormatName,
-            config.pickStringRegionBased(
-                "Available region format names: MCA, B_LINEAR, LINEAR_V2",
-                "可用格式: MCA, B_LINEAR, LINEAR_V2"));
+            "사용할 수 있는 형식: MCA, B_LINEAR, LINEAR_V2");
         compressionLevel = config.getInt(getBasePath() + ".compress-level", compressionLevel);
         ioThreadCount = config.getInt(getBasePath() + ".io-thread-count", ioThreadCount);
         ioFlushDelay = config.getInt(getBasePath() + ".io-flush-delay", ioFlushDelay);

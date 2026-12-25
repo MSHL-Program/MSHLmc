@@ -20,15 +20,10 @@ public class AsyncPathfinding extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        config.addCommentRegionBased(getBasePath() + ".reject-policy", """
-                The policy to use when the queue is full and a new task is submitted.
-                FLUSH_ALL: All pending tasks will be run on server thread.
-                CALLER_RUNS: Newly submitted task will be run on server thread.""",
-            """
-                当队列满时, 新提交的任务将使用以下策略处理.
-                FLUSH_ALL: 所有等待中的任务都将在主线程上运行.
-                CALLER_RUNS: 新提交的任务将在主线程上运行."""
-        );
+        config.addComment(getBasePath() + ".reject-policy", """
+                대기열이 가득 찼을 때 새 작업을 처리하는 방법입니다.
+                FLUSH_ALL: 기다리던 작업을 모두 메인 스레드에서 처리합니다.
+                CALLER_RUNS: 새 작업만 메인 스레드에서 처리합니다.""");
         if (asyncPathfindingInitialized) {
             config.getConfigSection(getBasePath());
             return;

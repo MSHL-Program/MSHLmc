@@ -16,14 +16,9 @@ public class MutableBlockPos extends ConfigModules {
     @Override
     public void onLoaded() {
         enabled = config.getBoolean(getBasePath() + ".reuse-random-ticking-blockpos", enabled,
-            config.pickStringRegionBased(
-                """
-                    Experimental feature.
-                    Reuse BlockPos to reduce memory allocation slightly and improve performance on random ticking.
-                    May conflict with certain plugins or operations. Disable if position issues occur.""",
-                """
-                    实验性功能
-                    复用 BlockPos 以略微减少内存分配，提升 random ticking 的性能.
-                    可能与某些插件或操作冲突，如出现位置异常请关闭."""));
+            """
+                실험 기능입니다.
+                무작위 틱에서 BlockPos를 재사용해 메모리 할당을 조금 줄입니다.
+                일부 플러그인과 충돌할 수 있으므로 위치가 이상해지면 꺼야 합니다.""");
     }
 }

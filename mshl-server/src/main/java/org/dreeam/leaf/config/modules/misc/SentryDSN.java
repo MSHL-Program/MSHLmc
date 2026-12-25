@@ -18,23 +18,15 @@ public class SentryDSN extends ConfigModules {
     @Override
     public void onLoaded() {
         String sentryEnvironment = System.getenv("SENTRY_DSN");
-        String sentryConfig = config.getString(sentryDsnConfigPath = getBasePath() + ".dsn", sentryDsn, config.pickStringRegionBased("""
-                Sentry DSN for improved error logging, leave blank to disable,
-                Obtain from https://sentry.io/""",
-            """
-                Sentry DSN (出现严重错误时将发送至配置的Sentry DSN地址) (留空关闭)"""));
+        String sentryConfig = config.getString(sentryDsnConfigPath = getBasePath() + ".dsn", sentryDsn, """
+                오류를 모아 보는 Sentry의 DSN 주소입니다. 비워 두면 사용하지 않습니다.
+                https://sentry.io/ 에서 받을 수 있습니다.""");
 
         sentryDsn = sentryEnvironment == null
             ? sentryConfig
             : sentryEnvironment;
-        logLevel = config.getString(getBasePath() + ".log-level", logLevel, config.pickStringRegionBased("""
-                Logs with a level higher than or equal to this level will be recorded.""",
-            """
-                大于等于该等级的日志会被记录."""));
-        onlyLogThrown = config.getBoolean(getBasePath() + ".only-log-thrown", onlyLogThrown, config.pickStringRegionBased("""
-                Only log with a Throwable will be recorded after enabling this.""",
-            """
-                是否仅记录带有 Throwable 的日志."""));
+        logLevel = config.getString(getBasePath() + ".log-level", logLevel, "이 등급 이상의 로그만 기록합니다.");
+        onlyLogThrown = config.getBoolean(getBasePath() + ".only-log-thrown", onlyLogThrown, "예외(Throwable)가 포함된 로그만 기록합니다.");
 
         if (sentryDsn != null && !sentryDsn.isBlank()) {
             gg.pufferfish.pufferfish.sentry.SentryManager.init(Level.getLevel(logLevel));

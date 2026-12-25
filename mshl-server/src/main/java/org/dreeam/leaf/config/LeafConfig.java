@@ -46,7 +46,7 @@ public class LeafConfig {
     public static final Logger LOGGER = LogManager.getLogger(LeafConfig.class.getSimpleName());
     protected static final File I_CONFIG_FOLDER = new File("config");
     protected static final String I_CONFIG_PKG = "org.dreeam.leaf.config.modules";
-    protected static final String I_GLOBAL_CONFIG_FILE = "leaf-global.yml";
+    protected static final String I_GLOBAL_CONFIG_FILE = "mshl.yml";
     protected static final String I_LEVEL_CONFIG_FILE = "leaf-world-defaults.yml"; // Leaf TODO - Per level config
 
     private static final String SPARK_EXTRA_CONFIG_PROPERTY =  "spark.serverconfigs.extra";
@@ -221,7 +221,7 @@ public class LeafConfig {
 
     private static List<String> buildSparkExtraConfigs() {
         List<String> extraConfigs = new ArrayList<>(Arrays.asList(
-            "config/leaf-global.yml",
+            "config/mshl.yml",
             "config/gale-global.yml",
             "config/gale-world-defaults.yml"
         ));
@@ -300,8 +300,8 @@ public class LeafConfig {
             }
 
             if (foundLegacy) {
-                LOGGER.warn("Found legacy Leaf config files, move to backup directory: {}", backupDir);
-                LOGGER.warn("New Leaf config located at config/ folder, You need to transfer config to the new one manually and restart the server!");
+                LOGGER.warn("Found legacy MSHL config files, move to backup directory: {}", backupDir);
+                LOGGER.warn("New MSHL config located at config/ folder, You need to transfer config to the new one manually and restart the server!");
             }
         } catch (IOException e) {
             LOGGER.error("Failed to purge old configs.", e);

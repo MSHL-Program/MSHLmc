@@ -18,19 +18,10 @@ public class PreventMoveIntoWeakLoadedChunks extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        config.addCommentRegionBased(getBasePath(),
-            "Prevents entities from moving into weak loaded chunks.",
-            "阻止实体进入弱加载区块。"
-        );
+        config.addComment(getBasePath(), "엔티티가 일부만 불러온 청크로 들어가지 못하게 합니다. 켜면 바닐라와 동작이 달라집니다.");
 
-        enabled = config.getBoolean(getBasePath() + ".enabled", enabled, config().pickStringRegionBased(
-            "Set to true to enable features below.",
-            "设置为 true 以启用以下功能。"
-        ));
+        enabled = config.getBoolean(getBasePath() + ".enabled", enabled, "아래 기능을 사용하려면 true로 설정합니다.");
 
-        projectiles = config.getBoolean(getBasePath() + ".projectiles", projectiles, config().pickStringRegionBased(
-            "Prevents projectiles from moving into weak loaded chunks.",
-            "阻止弹射物进入弱加载区块。"
-        ));
+        projectiles = config.getBoolean(getBasePath() + ".projectiles", projectiles, "투사체가 일부만 불러온 청크로 들어가지 못하게 합니다.");
     }
 }

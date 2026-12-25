@@ -13,8 +13,8 @@ public class AlternativeJoin extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        enabled = config.getBoolean(getBasePath() + ".async-switch-state", enabled, config.pickStringRegionBased(
-            "Async switch connection state.",
-            "异步切换连接状态."));
+        enabled = config.getBoolean(getBasePath() + ".async-switch-state", enabled, """
+                접속 단계 전환을 비동기로 처리합니다.
+                접속 이벤트 순서에 의존하는 플러그인이 있으면 끄는 것이 안전합니다.""");
     }
 }

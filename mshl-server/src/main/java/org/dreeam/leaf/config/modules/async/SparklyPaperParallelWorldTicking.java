@@ -4,54 +4,29 @@ import org.dreeam.leaf.async.world.UnsafeReadPolicy;
 import org.dreeam.leaf.config.ConfigModules;
 import org.dreeam.leaf.config.EnumConfigCategory;
 import org.dreeam.leaf.config.LeafConfig;
-import org.dreeam.leaf.config.annotations.Experimental;
 
+/**
+ * 월드마다 다른 스레드에서 틱을 돌리는 기능입니다.
+ *
+ * <p>MSHL은 월드 상태 변경과 플러그인 이벤트를 메인 스레드 하나에서만 처리하므로 이 기능을 제공하지 않습니다.
+ * 원본 패치가 참조하는 필드만 꺼진 값으로 남겨 둡니다.</p>
+ */
 public class SparklyPaperParallelWorldTicking extends ConfigModules {
 
     public String getBasePath() {
         return EnumConfigCategory.ASYNC.getBaseKeyName() + ".parallel-world-ticking";
     }
 
-    @Experimental
-    public static boolean enabled = false;
-    public static int threads = 8;
-    public static boolean logContainerCreationStacktraces = false;
-    public static boolean disableHardThrow = false;
-    @Deprecated
-    public static Boolean runAsyncTasksSync;
-    public static UnsafeReadPolicy asyncUnsafeReadHandling = UnsafeReadPolicy.DISABLED;
+    public static final boolean enabled = false;
+    public static final int threads = 0;
+    public static final boolean logContainerCreationStacktraces = false;
+    public static final boolean disableHardThrow = false;
+    public static final UnsafeReadPolicy asyncUnsafeReadHandling = UnsafeReadPolicy.DISABLED;
 
     @Override
     public void onLoaded() {
-        config.addCommentRegionBased(getBasePath(), """
-                **Experimental feature**
-                Enables parallel world ticking to improve performance on multi-core systems.""",
-            """
-                **实验性功能**
-                启用并行世界处理以提高多核 CPU 使用率.""");
-
-        enabled = config.getBoolean(getBasePath() + ".enabled", enabled);
-        threads = config.getInt(getBasePath() + ".threads", threads);
-        if (enabled) {
-            if (threads <= 0) threads = 8;
-        } else {
-            threads = 0;
-        }
-
-        logContainerCreationStacktraces = config.getBoolean(getBasePath() + ".log-container-creation-stacktraces", logContainerCreationStacktraces);
-        logContainerCreationStacktraces = enabled && logContainerCreationStacktraces;
-        disableHardThrow = config.getBoolean(getBasePath() + ".disable-hard-throw", disableHardThrow);
-        disableHardThrow = enabled && disableHardThrow;
-        asyncUnsafeReadHandling = UnsafeReadPolicy.fromString(config.getString(getBasePath() + ".async-unsafe-read-handling", asyncUnsafeReadHandling.toString()));
-
-        // Transfer old config
-        runAsyncTasksSync = config.getBoolean(getBasePath() + ".run-async-tasks-sync");
-        if (runAsyncTasksSync != null && runAsyncTasksSync) {
-            LeafConfig.LOGGER.warn("The setting '{}.run-async-tasks-sync' is deprecated, removed automatically. Use 'async-unsafe-read-handling: BUFFERED' for buffered reads instead.", getBasePath());
-        }
-
-        if (enabled) {
-            LeafConfig.LOGGER.info("Using {} threads for Parallel World Ticking", threads);
+        if (Boolean.TRUE.equals(config.getBoolean(getBasePath() + ".enabled"))) {
+            LeafConfig.LOGGER.warn("MSHL은 플러그인 호환성을 위해 월드 병렬 틱을 지원하지 않습니다. '{}' 설정을 무시합니다.", getBasePath());
         }
     }
 }

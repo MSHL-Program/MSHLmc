@@ -14,9 +14,8 @@ public class CheckSurvivalBeforeGrowth extends ConfigModules {
     @Override
     public void onLoaded() {
         cactusCheckSurvivalBeforeGrowth = config.getBoolean(getBasePath() + ".cactus-check-survival", cactusCheckSurvivalBeforeGrowth,
-            config.pickStringRegionBased("""
-                    Check if a cactus can survive before growing.""",
-                """
-                    在仙人掌生长前检查其是否能够存活。"""));
+            """
+                선인장이 자라기 전에 그 자리에서 살아남을 수 있는지 먼저 확인합니다.
+                켜면 선인장이 부서지며 아이템을 떨어뜨리지 않아 선인장 농장이 동작하지 않을 수 있습니다.""");
     }
 }

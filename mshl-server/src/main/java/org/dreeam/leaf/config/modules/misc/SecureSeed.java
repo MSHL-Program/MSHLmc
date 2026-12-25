@@ -13,11 +13,9 @@ public class SecureSeed extends ConfigModules {
 
     @Override
     public void onLoaded() {
-        config.addCommentRegionBased(getBasePath(), """
-                Once you enable secure seed, all ores and structures are generated with 1024-bit seed
-                instead of using 64-bit seed in vanilla, made seed cracker become impossible.""",
-            """
-                安全种子开启后, 所有矿物与结构都将使用1024位的种子进行生成, 无法被破解.""");
+        config.addComment(getBasePath(), """
+                켜면 광물과 구조물을 바닐라의 64비트 시드 대신 1024비트 시드로 생성해 시드를 알아낼 수 없게 합니다.
+                경고: 같은 시드라도 바닐라와 다른 위치에 광물과 구조물이 생성됩니다.""");
 
         enabled = config.getBoolean(getBasePath() + ".enabled", enabled);
     }
