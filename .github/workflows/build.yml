@@ -55,6 +55,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
       - uses: actions/download-artifact@v4
         with:
           path: out
@@ -66,5 +69,5 @@ jobs:
         run: |
           (cd out && sha256sum *.jar > SHA256SUMS)
           gh release create "$MC_VERSION-$BUILD" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "MSHL $MC_VERSION 빌드 $BUILD" \
-            --notes "Minecraft $MC_VERSION용 MSHL 빌드입니다. 처음 실행할 때 Mojang에서 서버 파일을 받아 패치합니다. 소스 코드는 이 태그에 있습니다."
+            --title "MSHL $MC_VERSION 빌드 $BUILD (시험판)" --prerelease \
+            --notes-file .github/release-notes.md
