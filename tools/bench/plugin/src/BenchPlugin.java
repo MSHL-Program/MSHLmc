@@ -23,10 +23,10 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
     private static final int SPACING = 112;
     private final OperatingSystemMXBean os = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
     private final double[] ticks = new double[20_000];
-    private boolean recording;
+    private volatile boolean recording;
     private int count;
-    private int loaded;
-    private int generated;
+    private final java.util.concurrent.atomic.AtomicInteger loaded = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger generated = new java.util.concurrent.atomic.AtomicInteger();
     private long wallStart;
     private long cpuStart;
 
@@ -42,12 +42,12 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onLoad(ChunkLoadEvent event) {
-        if (recording) loaded++;
+        if (recording) loaded.incrementAndGet();
     }
 
     @EventHandler
     public void onPopulate(ChunkPopulateEvent event) {
-        if (recording) generated++;
+        if (recording) generated.incrementAndGet();
     }
 
     @Override
@@ -58,7 +58,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
             case "gen" -> generate(world, args[1], Integer.parseInt(args[2]), Integer.parseInt(args[3]));
             case "scene" -> scene(world, args[1]);
             case "start" -> {
-                count = loaded = generated = 0;
+                count = 0; loaded.set(0); generated.set(0);
                 wallStart = System.nanoTime();
                 cpuStart = os.getProcessCpuTime();
                 recording = true;
@@ -78,7 +78,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
 
     /** 새 지역의 청크를 한 변이 size인 정사각형만큼 끝까지 만드는 시간을 잽니다. */
     private void generate(World world, String name, int startX, int size) {
-        count = loaded = generated = 0;
+        count = 0; loaded.set(0); generated.set(0);
         wallStart = System.nanoTime();
         cpuStart = os.getProcessCpuTime();
         recording = true;
@@ -88,34 +88,48 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
             .thenRun(() -> stop(world, name));
     }
 
+    /** 지역별로 스레드를 나누는 서버에서도 같은 코드가 돌도록 지역 스케줄러를 사용합니다. Paper와 MSHL에서는 메인 스레드에서 실행됩니다. */
     private void scene(World world, String name) {
-        world.setTime(6000);
-        world.getEntities().stream().filter(e -> !(e instanceof Player)).forEach(Entity::remove);
+        for (Chunk chunk : world.getLoadedChunks())
+            Bukkit.getRegionScheduler().execute(this, world, chunk.getX(), chunk.getZ(), () -> {
+                for (Entity entity : chunk.getEntities()) if (!(entity instanceof Player)) entity.remove();
+            });
         List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
         players.sort(Comparator.comparing(Player::getName));
-        if (name.equals("farm")) buildFarm(world);
         for (int i = 0; i < players.size(); i++) {
             double angle = Math.PI * 2 * i / players.size();
             Location to = switch (name) {
-                case "roam" -> new Location(world, (i % 5 - 2) * SPACING, 160, (i / 5 - 1.5) * SPACING);
+                case "roam", "farms" -> new Location(world, (i % 5 - 2) * SPACING, name.equals("roam") ? 160 : 206, (i / 5 - 1.5) * SPACING);
                 case "farm" -> new Location(world, Math.cos(angle) * 10, 206, Math.sin(angle) * 10);
                 default -> new Location(world, Math.cos(angle) * 3000, 160, Math.sin(angle) * 3000);
             };
             players.get(i).teleportAsync(to);
         }
         getLogger().info("SCENE " + name + " players=" + players.size());
+        // 도착한 곳의 청크가 준비된 뒤에 농장을 만듭니다.
+        Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> {
+            if (name.equals("farm")) buildFarm(world, 0, 0, 24, 1000);
+            if (name.equals("farms"))
+                for (int i = 0; i < 20; i++) buildFarm(world, (i % 5 - 2) * SPACING, (int) ((i / 5 - 1.5) * SPACING), 7, 50);
+        }, 60L);
     }
 
-    private void buildFarm(World world) {
-        for (int x = -24; x <= 24; x++) for (int z = -24; z <= 24; z++) {
-            world.getBlockAt(x, 200, z).setType(Material.GRASS_BLOCK, false);
-            if (Math.abs(x) == 24 || Math.abs(z) == 24)
-                for (int y = 201; y <= 203; y++) world.getBlockAt(x, y, z).setType(Material.GLASS, false);
+    private void buildFarm(World world, int cx, int cz, int radius, int mobs) {
+        for (int x = -radius; x <= radius; x++) for (int z = -radius; z <= radius; z++) {
+            int bx = cx + x, bz = cz + z;
+            boolean wall = Math.abs(x) == radius || Math.abs(z) == radius;
+            Bukkit.getRegionScheduler().execute(this, world, bx >> 4, bz >> 4, () -> {
+                world.getBlockAt(bx, 200, bz).setType(Material.GRASS_BLOCK, false);
+                if (wall) for (int y = 201; y <= 203; y++) world.getBlockAt(bx, y, bz).setType(Material.GLASS, false);
+            });
         }
         List<Class<? extends LivingEntity>> types = List.of(Cow.class, Sheep.class, Pig.class, Villager.class);
-        for (int i = 0; i < 1000; i++) {
-            Location at = new Location(world, i % 40 - 19.5, 201, (i / 40) * 1.6 - 19.5);
-            world.spawn(at, types.get(i % types.size()), e -> e.setRemoveWhenFarAway(false));
+        int side = 2 * radius - 7, perRow = (int) Math.ceil(Math.sqrt(mobs));
+        for (int i = 0; i < mobs; i++) {
+            Class<? extends LivingEntity> type = types.get(i % types.size());
+            Location at = new Location(world, cx - side / 2.0 + (i % perRow) * (double) side / perRow, 201,
+                cz - side / 2.0 + (i / perRow) * (double) side / perRow);
+            Bukkit.getRegionScheduler().execute(this, at, () -> world.spawn(at, type, e -> e.setRemoveWhenFarAway(false)));
         }
     }
 
@@ -128,7 +142,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         double avg = Arrays.stream(t).average().orElse(0);
         getLogger().info(String.format(Locale.ROOT,
             "RESULT {\"scene\":\"%s\",\"seconds\":%.1f,\"tps\":%.2f,\"mspt_avg\":%.2f,\"mspt_p50\":%.2f,\"mspt_p95\":%.2f,\"mspt_p99\":%.2f,\"mspt_max\":%.2f,\"chunks_loaded\":%d,\"chunks_generated\":%d,\"cpu_cores\":%.2f,\"entities\":%d,\"players\":%d}",
-            name, seconds, count / seconds, avg, at(t, .5), at(t, .95), at(t, .99), at(t, 1), loaded, generated, cores,
+            name, seconds, count / seconds, avg, at(t, .5), at(t, .95), at(t, .99), at(t, 1), loaded.get(), generated.get(), cores,
             world.getEntityCount(), Bukkit.getOnlinePlayers().size()));
     }
 

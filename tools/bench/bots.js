@@ -1,5 +1,5 @@
 // 측정용 봇입니다. 물리 계산 없이 이동 패킷만 보냅니다.
-// 사용법: node bots.js 포트 봇수   (표준 입력으로 roam, farm, explore, quit을 받습니다)
+// 사용법: node bots.js 포트 봇수   (표준 입력으로 roam, farm, farms, explore, quit을 받습니다)
 const mc = require('minecraft-protocol')
 const [port, count] = process.argv.slice(2).map(Number)
 let scene = 'idle'
@@ -39,7 +39,7 @@ setInterval(() => {
       const d = Math.hypot(x, z) || 1
       x += x / d * b.t; z += z / d * b.t
     } else { // 초당 5.6블록으로 원을 그리며 이동
-      const r = scene === 'farm' ? 6 : 40
+      const r = scene.startsWith('farm') ? 6 : 40
       const a = b.t * 0.28 / r
       x += Math.cos(a) * r - r; z += Math.sin(a) * r
     }
