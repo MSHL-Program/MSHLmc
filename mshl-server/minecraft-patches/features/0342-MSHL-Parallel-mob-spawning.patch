@@ -1,0 +1,379 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 13:37:47 +0000
+Subject: [PATCH] MSHL - Parallel mob spawning
+
+
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index cc1d86567653142f3466514cdc0cb1b613b88dc3..9ad59a58753cd63b90443c501325da58cc2964f8 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -113,6 +113,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+     }
+ 
+     private ChunkAccess syncLoad(final int chunkX, final int chunkZ, final ChunkStatus toStatus) {
++        kr.maeshil.mshl.spawn.SpawnScout.bailIfScouting(); // MSHL - Parallel mob spawning
+         final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler chunkTaskScheduler = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler();
+         final CompletableFuture<ChunkAccess> completable = new CompletableFuture<>();
+         chunkTaskScheduler.scheduleChunkLoad(
+@@ -659,14 +660,16 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+                         updatePerPlayerMobCount();
+                     }
+                     currentState.applyPerPlayerMobCount(level);
++                    final kr.maeshil.mshl.spawn.SpawnScout scout = kr.maeshil.mshl.spawn.SpawnScout.run(this.level, list, filteredSpawningCategories); // MSHL - Parallel mob spawning
+                     if (list instanceof it.unimi.dsi.fastutil.objects.ObjectArrayList<LevelChunk> levelChunks) {
+                         Object[] raw = levelChunks.elements();
+                         for (int _index = 0, _size = levelChunks.size(); _index < _size; _index++) {
+-                            this.tickSpawningChunk((LevelChunk) raw[_index], timeInhabited, filteredSpawningCategories, currentState); // Pufferfish
++                            this.tickSpawningChunk((LevelChunk) raw[_index], timeInhabited, filteredSpawningCategories, currentState, scout, _index); // Pufferfish // MSHL - Parallel mob spawning
+                         }
+                     } else {
++                        int chunkIndex = 0; // MSHL - Parallel mob spawning
+                         for (LevelChunk levelChunk : list) {
+-                            this.tickSpawningChunk(levelChunk, timeInhabited, filteredSpawningCategories, currentState); // Pufferfish
++                            this.tickSpawningChunk(levelChunk, timeInhabited, filteredSpawningCategories, currentState, scout, chunkIndex++); // Pufferfish // MSHL - Parallel mob spawning
+                         }
+                     }
+                 }
+@@ -693,7 +696,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         profiler.pop();
+     }
+ 
+-    private void tickSpawningChunk(LevelChunk chunk, long timeInhabited, List<MobCategory> spawnCategories, NaturalSpawner.SpawnState spawnState) {
++    private void tickSpawningChunk(LevelChunk chunk, long timeInhabited, List<MobCategory> spawnCategories, NaturalSpawner.SpawnState spawnState, final kr.maeshil.mshl.spawn.@Nullable SpawnScout scout, final int chunkIndex) { // MSHL - Parallel mob spawning
+         ChunkPos pos = chunk.getPos();
+         chunk.incrementInhabitedTime(timeInhabited);
+         if (true) { // Paper - rewrite chunk system
+@@ -702,7 +705,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+ 
+         if (!spawnCategories.isEmpty()) {
+             if (this.level.getWorldBorder().isWithinBounds(pos)) { // Paper - rewrite chunk system // Leaf - optimize mob spawning
+-                NaturalSpawner.spawnForChunk(this.level, chunk, spawnState, spawnCategories);
++                NaturalSpawner.spawnForChunk(this.level, chunk, spawnState, spawnCategories, scout, chunkIndex); // MSHL - Parallel mob spawning
+             }
+         }
+     }
+diff --git a/net/minecraft/world/attribute/EnvironmentAttributeSystem.java b/net/minecraft/world/attribute/EnvironmentAttributeSystem.java
+index 309dfbf987988413a26602d67261f7f1da9371dc..fd23a29745a52f7303157b5e289ca665e491f438 100644
+--- a/net/minecraft/world/attribute/EnvironmentAttributeSystem.java
++++ b/net/minecraft/world/attribute/EnvironmentAttributeSystem.java
+@@ -106,6 +106,7 @@ public class EnvironmentAttributeSystem implements EnvironmentAttributeReader {
+         if (SharedConstants.IS_RUNNING_IN_IDE && attribute.isPositional()) {
+             throw new IllegalStateException("Position must always be provided for positional attribute " + attribute);
+         } else {
++            kr.maeshil.mshl.spawn.SpawnScout.bailIfScouting(); // MSHL - Parallel mob spawning
+             EnvironmentAttributeSystem.ValueSampler<Value> valueSampler = this.getValueSampler(attribute);
+             return valueSampler == null ? attribute.defaultValue() : valueSampler.getDimensionValue();
+         }
+@@ -113,6 +114,7 @@ public class EnvironmentAttributeSystem implements EnvironmentAttributeReader {
+ 
+     @Override
+     public <Value> Value getValue(EnvironmentAttribute<Value> attribute, Vec3 pos, @Nullable SpatialAttributeInterpolator biomeInterpolator) {
++        kr.maeshil.mshl.spawn.SpawnScout.bailIfScouting(); // MSHL - Parallel mob spawning - the time based layers cache their value
+         EnvironmentAttributeSystem.ValueSampler<Value> valueSampler = this.getValueSampler(attribute);
+         return valueSampler == null ? attribute.defaultValue() : valueSampler.getValue(pos, biomeInterpolator);
+     }
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index d6e615b7639cfc2b6b6552d6963f8bb8c8c9fa65..9b17243a4705faebc808fc4a9aed2eb674d16a8d 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -1678,6 +1678,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+ 
+     @Override
+     public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
++        kr.maeshil.mshl.spawn.SpawnScout.bailIfScouting(); // MSHL - Parallel mob spawning
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThreadOrAsyncThread((ServerLevel) this, "Cannot read world asynchronously"); // Leaf - SparklyPaper - parallel world ticking
+         // Paper start - Perf: Optimize capturedTileEntities lookup
+         net.minecraft.world.level.block.entity.BlockEntity blockEntity;
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+index 51f1241df3d8462634d161aa33a53fc468c65f52..305b567015d8fd1efd2d06f5a9c3cb99e1a847a0 100644
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -156,11 +156,18 @@ public final class NaturalSpawner {
+     }
+ 
+     public static void spawnForChunk(ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnState spawnState, List<MobCategory> categories) {
++    // MSHL start - Parallel mob spawning
++        spawnForChunk(level, chunk, spawnState, categories, null, 0);
++    }
++    public static void spawnForChunk(ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnState spawnState, List<MobCategory> categories, final kr.maeshil.mshl.spawn.@Nullable SpawnScout scout, final int chunkIndex) {
++        int categoryIndex = -1;
++    // MSHL end - Parallel mob spawning
+         ProfilerFiller profilerFiller = Profiler.get();
+         profilerFiller.push("spawner");
+ 
+         ChunkGenerator chunkGenerator = level.getChunkSource().getGenerator(); // Leaf - optimize mob spawning
+         for (MobCategory mobCategory : categories) {
++            categoryIndex++; // MSHL - Parallel mob spawning
+             // Paper start - Optional per player mob spawns
+             final boolean canSpawn;
+             int maxSpawns = Integer.MAX_VALUE;
+@@ -214,8 +221,13 @@ public final class NaturalSpawner {
+             }
+             if (canSpawn) {
+                 // Paper PR start - throttle failed spawn attempts
+-                int spawnCount = spawnCategoryForChunk(mobCategory, level, chunk, spawnState::canSpawn, spawnState::afterSpawn,
+-                    maxSpawns, level.paperConfig().entities.spawning.perPlayerMobSpawns ? level.getChunkSource().chunkMap::updatePlayerMobTypeMap : null, chunkGenerator); // Leaf - optimize mob spawning
++                // MSHL start - Parallel mob spawning
++                final boolean nothingSpawns = scout != null && scout.nothingSpawns(chunkIndex, categoryIndex);
++                int spawnCount = nothingSpawns && !kr.maeshil.mshl.spawn.SpawnScout.VERIFY ? 0 : spawnCategoryForChunk(mobCategory, level, chunk, spawnState::canSpawn, spawnState::afterSpawn,
++                    maxSpawns, level.paperConfig().entities.spawning.perPlayerMobSpawns ? level.getChunkSource().chunkMap::updatePlayerMobTypeMap : null, chunkGenerator, // Leaf - optimize mob spawning
++                    scout != null ? scout.random(chunk, mobCategory) : level.random);
++                if (kr.maeshil.mshl.spawn.SpawnScout.VERIFY && scout != null) scout.verify(nothingSpawns, spawnCount, chunk, mobCategory);
++                // MSHL end - Parallel mob spawning
+                 if (spawnCount == 0) {
+                     chunk.failedSpawnAttempts[mobCategory.ordinal()]++;
+                 } else {
+@@ -251,14 +263,21 @@ public final class NaturalSpawner {
+     ) {
+         spawnCategoryForChunk(category, level, chunk, filter, callback, maxSpawns, trackEntity, level.getChunkSource().getGenerator()); // Leaf - optimize mob spawning
+     }
++    // MSHL start - Parallel mob spawning - pass the random source explicitly
++    public static int spawnCategoryForChunk(
++        MobCategory category, ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnPredicate filter, NaturalSpawner.AfterSpawnCallback callback, final int maxSpawns, final Consumer<Entity> trackEntity, final ChunkGenerator chunkGenerator
++    ) {
++        return spawnCategoryForChunk(category, level, chunk, filter, callback, maxSpawns, trackEntity, chunkGenerator, level.random);
++    }
++    // MSHL end - Parallel mob spawning
+     public static int spawnCategoryForChunk(
+-        MobCategory category, ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnPredicate filter, NaturalSpawner.AfterSpawnCallback callback, final int maxSpawns, final Consumer<Entity> trackEntity, final ChunkGenerator chunkGenerator // Leaf - optimize mob spawning
++        MobCategory category, ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnPredicate filter, NaturalSpawner.AfterSpawnCallback callback, final int maxSpawns, final Consumer<Entity> trackEntity, final ChunkGenerator chunkGenerator, final RandomSource random // Leaf - optimize mob spawning // MSHL - Parallel mob spawning
+         // Paper PR end - throttle failed spawn attempts
+     ) {
+         // Paper end - Optional per player mob spawns
+-        BlockPos randomPosWithin = getRandomPosWithin(level, chunk);
++        BlockPos randomPosWithin = getRandomPosWithin(level, chunk, random); // MSHL - Parallel mob spawning
+         if (randomPosWithin.getY() >= level.getMinY() + 1) {
+-            return spawnCategoryForPosition(category, level, chunk, randomPosWithin, filter, callback, maxSpawns, trackEntity, chunkGenerator); // Paper - Optional per player mob spawns // Paper PR - throttle failed spawn attempts // Leaf - optimize mob spawning
++            return spawnCategoryForPosition(category, level, chunk, randomPosWithin, filter, callback, maxSpawns, trackEntity, chunkGenerator, random); // Paper - Optional per player mob spawns // Paper PR - throttle failed spawn attempts // Leaf - optimize mob spawning
+         }
+ 
+         return 0; // Paper PR - throttle failed spawn attempts
+@@ -283,10 +302,10 @@ public final class NaturalSpawner {
+         MobCategory category, ServerLevel level, ChunkAccess chunk, BlockPos pos, NaturalSpawner.SpawnPredicate filter, NaturalSpawner.AfterSpawnCallback callback, final int maxSpawns, final @Nullable Consumer<Entity> trackEntity
+         // Paper PR start - throttle failed spawn attempts
+     ) {
+-        spawnCategoryForPosition(category, level, chunk, pos, filter, callback, maxSpawns, trackEntity, level.getChunkSource().getGenerator()); // Leaf - optimize mob spawning
++        spawnCategoryForPosition(category, level, chunk, pos, filter, callback, maxSpawns, trackEntity, level.getChunkSource().getGenerator(), level.random); // Leaf - optimize mob spawning // MSHL - Parallel mob spawning
+     }
+     public static int spawnCategoryForPosition(
+-        MobCategory category, ServerLevel level, ChunkAccess chunk, BlockPos pos, NaturalSpawner.SpawnPredicate filter, NaturalSpawner.AfterSpawnCallback callback, final int maxSpawns, final @Nullable Consumer<Entity> trackEntity, final ChunkGenerator generator // Leaf - optimize mob spawning
++        MobCategory category, ServerLevel level, ChunkAccess chunk, BlockPos pos, NaturalSpawner.SpawnPredicate filter, NaturalSpawner.AfterSpawnCallback callback, final int maxSpawns, final @Nullable Consumer<Entity> trackEntity, final ChunkGenerator generator, final RandomSource random // Leaf - optimize mob spawning // MSHL - Parallel mob spawning
+         // Paper PR end - throttle failed spawn attempts
+     ) {
+         // Leaf start - optimize mob spawning
+@@ -307,7 +326,7 @@ public final class NaturalSpawner {
+             //int i = 0; // Paper PR - throttle failed spawn attempts - move up
+ 
+             // 3 * (2 + 3 * [1, 4] * 4)
+-            long rand = level.random.nextLong();
++            long rand = random.nextLong(); // MSHL - Parallel mob spawning
+             int bits = 0;
+             for (int i1 = 0; i1 < 3; i1++) {
+                 int x = posX;
+@@ -319,7 +338,7 @@ public final class NaturalSpawner {
+                 int ceil = (int) (((rand >>> bits) & 0x3L) + 1);
+                 bits += 2;
+                 if (bits >= 62) {
+-                    rand = level.random.nextLong();
++                    rand = random.nextLong(); // MSHL - Parallel mob spawning
+                     bits = 0;
+                 }
+                 int i3 = 0;
+@@ -340,7 +359,7 @@ public final class NaturalSpawner {
+                             valuesNeeded--;
+                         }
+                         if (bits >= 62) {
+-                            rand = level.random.nextLong();
++                            rand = random.nextLong(); // MSHL - Parallel mob spawning
+                             bits = 0;
+                         }
+                     }
+@@ -359,18 +378,18 @@ public final class NaturalSpawner {
+                         if ((ChunkPos.asLong(mutableBlockPos) == chunk.coordinateKey || level.isLoadedAndInBounds(mutableBlockPos)) && isRightDistanceToPlayerAndSpawnPoint(level, chunk, mutableBlockPos, d2)) { // Paper - don't load chunks for mob spawn // Leaf - optimize mob spawning
+                             if (spawnerData == null) {
+                                 Optional<MobSpawnSettings.SpawnerData> randomSpawnMobAt = getRandomSpawnMobAtWithChunk( // Leaf - optimize mob spawning
+-                                    level, structureManager, generator, category, level.random, mutableBlockPos, levelChunk // Leaf - optimize mob spawning
++                                    level, structureManager, generator, category, random, mutableBlockPos, levelChunk // Leaf - optimize mob spawning // MSHL - Parallel mob spawning
+                                 );
+                                 if (randomSpawnMobAt.isEmpty()) {
+                                     break;
+                                 }
+ 
+                                 spawnerData = randomSpawnMobAt.get();
+-                                ceil = spawnerData.minCount() + level.random.nextInt(1 + spawnerData.maxCount() - spawnerData.minCount());
++                                ceil = spawnerData.minCount() + random.nextInt(1 + spawnerData.maxCount() - spawnerData.minCount()); // MSHL - Parallel mob spawning
+                             }
+ 
+                             // Paper start - PreCreatureSpawnEvent
+-                            PreSpawnStatus doSpawning = isValidSpawnPostitionForTypeWithChunk(level, category, structureManager, generator, spawnerData, mutableBlockPos, d2, levelChunk); // Leaf - optimize mob spawning
++                            PreSpawnStatus doSpawning = isValidSpawnPostitionForTypeWithChunk(level, category, structureManager, generator, spawnerData, mutableBlockPos, d2, levelChunk, random); // Leaf - optimize mob spawning
+                             // Paper start - per player mob count backoff
+                             if (doSpawning == PreSpawnStatus.ABORT || doSpawning == PreSpawnStatus.CANCELLED) {
+                                 level.getChunkSource().chunkMap.updateFailurePlayerMobTypeMap(mutableBlockPos.getX() >> 4, mutableBlockPos.getZ() >> 4, category);
+@@ -387,7 +406,7 @@ public final class NaturalSpawner {
+                                     return i; // Paper PR - throttle failed spawn attempts
+                                 }
+ 
+-                                mobForSpawn.snapTo(d, y, d1, level.random.nextFloat() * 360.0F, 0.0F);
++                                mobForSpawn.snapTo(d, y, d1, random.nextFloat() * 360.0F, 0.0F); // MSHL - Parallel mob spawning
+                                 if (isValidPositionForMob(level, mobForSpawn, d2)) {
+                                     spawnGroupData = mobForSpawn.finalizeSpawn(
+                                         level, level.getCurrentDifficultyAt(mobForSpawn.blockPosition()), EntitySpawnReason.NATURAL, spawnGroupData
+@@ -424,6 +443,103 @@ public final class NaturalSpawner {
+         return i; // Paper PR - throttle failed spawn attempts
+     }
+ 
++    // MSHL start - Parallel mob spawning
++    /** Same per-player limit as spawnForChunk, without side effects. Only a hint: the main thread checks the limit again. */
++    public static boolean mshl$mayAttempt(final ServerLevel level, final LevelChunk chunk, final MobCategory category) {
++        final int limit = org.bukkit.craftbukkit.util.CraftSpawnCategory.isValidForLimits(org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(category))
++            ? level.getWorld().getSpawnLimit(org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(category)) : category.getMaxInstancesPerChunk();
++        final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.server.level.ServerPlayer> inRange =
++            level.moonrise$getNearbyPlayers().getPlayers(chunk.getPos(), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
++        if (inRange == null) return false;
++        final net.minecraft.server.level.ServerPlayer[] players = inRange.getRawDataUnchecked();
++        for (int i = 0, len = inRange.size(); i < len; i++) {
++            if (limit - level.getChunkSource().chunkMap.getMobCountNear(players[i], category) <= 0) return false;
++        }
++        return inRange.size() > 0;
++    }
++
++    /**
++     * Read-only copy of spawnCategoryForChunk that stops at the first position where something could happen.
++     * It must draw from the random source in exactly the same order, so that false means the real attempt with the same seed does nothing.
++     * The collision check is left out, which can only turn false into true.
++     */
++    public static boolean mshl$scoutAttempt(final MobCategory category, final ServerLevel level, final LevelChunk chunk, final ChunkGenerator generator, final RandomSource random, final kr.maeshil.mshl.spawn.SpawnScout scout) {
++        final BlockPos start = getRandomPosWithin(level, chunk, random);
++        final int posX = start.getX(), y = start.getY(), posZ = start.getZ();
++        if (y < level.getMinY() + 1) return false;
++        if (chunk.getBlockStateFinal(posX, y, posZ).isRedstoneConductor(chunk, start)) return false;
++        final StructureManager structureManager = level.structureManager();
++        final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
++        long rand = random.nextLong();
++        int bits = 0;
++        for (int group = 0; group < 3; group++) {
++            int x = posX;
++            int z = posZ;
++            MobSpawnSettings.SpawnerData spawnerData = null;
++            int ceil = (int) (((rand >>> bits) & 0x3L) + 1);
++            bits += 2;
++            if (bits >= 62) {
++                rand = random.nextLong();
++                bits = 0;
++            }
++            for (int attempt = 0; attempt < ceil; attempt++) {
++                int rand1 = 0, rand2 = 0, rand3 = 0, rand4 = 0, valuesNeeded = 4;
++                while (valuesNeeded > 0) {
++                    final int threeBits = (int) ((rand >>> bits) & 0x7L);
++                    bits += 3;
++                    if (threeBits != 7 && threeBits != 6) {
++                        switch (valuesNeeded) {
++                            case 1 -> rand4 = threeBits;
++                            case 2 -> rand3 = threeBits;
++                            case 3 -> rand2 = threeBits;
++                            default -> rand1 = threeBits;
++                        }
++                        valuesNeeded--;
++                    }
++                    if (bits >= 62) {
++                        rand = random.nextLong();
++                        bits = 0;
++                    }
++                }
++                x += rand1 - rand2;
++                z += rand3 - rand4;
++                pos.set(x, y, z);
++                final double distance = scout.nearestPlayerSqr(x + 0.5, y, z + 0.5);
++                if (distance == Double.POSITIVE_INFINITY) continue;
++                if (!(ChunkPos.asLong(pos) == chunk.coordinateKey || level.isLoadedAndInBounds(pos)) || !isRightDistanceToPlayerAndSpawnPoint(level, chunk, pos, distance)) continue;
++                if (spawnerData == null) {
++                    final Holder<Biome> biome = level.getBiome(pos);
++                    if (category == MobCategory.WATER_AMBIENT && biome.is(BiomeTags.REDUCED_WATER_AMBIENT_SPAWNS) && random.nextFloat() < 0.98F) break;
++                    final Optional<MobSpawnSettings.SpawnerData> selected = mshl$mobsAt(level, structureManager, generator, category, pos, biome, chunk).getRandom(random);
++                    if (selected.isEmpty()) break;
++                    spawnerData = selected.get();
++                    ceil = spawnerData.minCount() + random.nextInt(1 + spawnerData.maxCount() - spawnerData.minCount());
++                }
++                if (scout.hasPreSpawnListeners) return true; // plugins must see this attempt
++                final EntityType<?> entityType = spawnerData.type();
++                final int despawnDistance = entityType.getCategory().getDespawnDistance();
++                if (entityType.getCategory() != MobCategory.MISC
++                    && (entityType.canSpawnFarFromPlayer() || !(distance > despawnDistance * despawnDistance))
++                    && entityType.canSummon()
++                    && SpawnPlacements.isSpawnPositionOk(entityType, level, pos)
++                    && mshl$mobsAt(level, structureManager, generator, category, pos, level.getBiome(pos), chunk).contains(spawnerData)
++                    && SpawnPlacements.checkSpawnRules(entityType, level, EntitySpawnReason.NATURAL, pos, random)) {
++                    return true;
++                }
++            }
++        }
++        return false;
++    }
++
++    private static WeightedList<MobSpawnSettings.SpawnerData> mshl$mobsAt(
++        ServerLevel level, StructureManager structureManager, ChunkGenerator generator, MobCategory category, BlockPos pos, Holder<Biome> biome, LevelChunk chunk
++    ) {
++        return isInNetherFortressBoundsChunk(pos, level, category, structureManager, chunk)
++            ? NetherFortressStructure.FORTRESS_ENEMIES
++            : generator.getMobsAtChunk(biome, structureManager, category, pos, chunk);
++    }
++    // MSHL end - Parallel mob spawning
++
+     private static boolean isRightDistanceToPlayerAndSpawnPoint(ServerLevel level, ChunkAccess chunk, BlockPos.MutableBlockPos pos, double distance) {
+         if (distance <= 576.0) {
+             return false;
+@@ -546,8 +662,7 @@ public final class NaturalSpawner {
+         }
+     }
+ 
+-    private static BlockPos getRandomPosWithin(Level level, LevelChunk chunk) {
+-        RandomSource random = level.random; // Leaf - optimize mob spawning
++    private static BlockPos getRandomPosWithin(Level level, LevelChunk chunk, RandomSource random) { // MSHL - Parallel mob spawning
+         ChunkPos pos = chunk.getPos();
+         int i = pos.getMinBlockX() + random.nextInt(16); // Leaf - optimize mob spawning
+         int i1 = pos.getMinBlockZ() + random.nextInt(16); // Leaf - optimize mob spawning
+@@ -723,7 +838,8 @@ public final class NaturalSpawner {
+         MobSpawnSettings.SpawnerData data,
+         BlockPos.MutableBlockPos pos,
+         double distance,
+-        LevelChunk chunk
++        LevelChunk chunk,
++        RandomSource random // MSHL - Parallel mob spawning
+     ) {
+         EntityType<?> entityType = data.type();
+         // Leaf start - Skip PreCreatureSpawnEvent if no listeners
+@@ -750,7 +866,7 @@ public final class NaturalSpawner {
+             && entityType.canSummon()
+             && mobsAtWithChunk(level, structureManager, generator, category, pos, null, chunk).contains(data)
+             && SpawnPlacements.isSpawnPositionOk(entityType, level, pos)
+-            && SpawnPlacements.checkSpawnRules(entityType, level, EntitySpawnReason.NATURAL, pos, level.random)
++            && SpawnPlacements.checkSpawnRules(entityType, level, EntitySpawnReason.NATURAL, pos, random)
+             && level.noCollision(entityType.getSpawnAABB(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5));
+         return success ? PreSpawnStatus.SUCCESS : PreSpawnStatus.FAIL; // Paper - PreCreatureSpawnEvent
+     }
+diff --git a/net/minecraft/world/level/chunk/ChunkAccess.java b/net/minecraft/world/level/chunk/ChunkAccess.java
+index 6f55d5bb180531028cf9c9a2ad67da4585a13ef1..5112e3b18446189228fc26896d385e2146ceb56b 100644
+--- a/net/minecraft/world/level/chunk/ChunkAccess.java
++++ b/net/minecraft/world/level/chunk/ChunkAccess.java
+@@ -270,6 +270,7 @@ public abstract class ChunkAccess implements BiomeManager.NoiseBiomeSource, Ligh
+                 LOGGER.error("Unprimed heightmap: {} {} {}", type, x, z);
+             }
+ 
++            kr.maeshil.mshl.spawn.SpawnScout.bailIfScouting(); // MSHL - Parallel mob spawning
+             Heightmap.primeHeightmaps(this, EnumSet.of(type));
+             heightmap = this.heightmaps.get(type);
+         }
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index 43b5506797a52fb954a60301d41d72591427abfe..083479415a7cf8b9ea0f2b926c1cc4100c84b9e7 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -549,6 +549,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     }
+ 
+     public @Nullable BlockEntity getBlockEntity(BlockPos pos, LevelChunk.EntityCreationType creationType) {
++        kr.maeshil.mshl.spawn.SpawnScout.bailIfScouting(); // MSHL - Parallel mob spawning
+         // CraftBukkit start
+         BlockEntity blockEntity = this.level.capturedTileEntities.get(pos);
+         if (blockEntity == null) {

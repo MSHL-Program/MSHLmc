@@ -39,6 +39,8 @@ if [ "${SCENES:-}" = gen ]; then # 봇 없이 새 청크 900개를 만드는 시
   sleep 3; echo 'bench gen gen 2000 30' >&3; wait_for 'RESULT.*"gen"' out.log 300 || { finish; exit 1; }
   finish; grep -o 'RESULT .*"gen".*' out.log | sed "s/RESULT {/{\"server\":\"$NAME\",/"; exit 0
 fi
+# CMDS에 서버 명령을 ;로 나눠 적으면 측정 전에 실행합니다. 예: CMDS="time set night;weather clear"
+IFS=';' read -ra EXTRA <<<"${CMDS:-}"; for c in "${EXTRA[@]}"; do echo "$c" >&3; done
 if [ "${SCENES:-}" = crowd ]; then # 인원을 늘려 가며 잽니다. STAGES로 단계를 바꿉니다.
   echo 'gamerule spawn_radius 0' >&3
   for r in ${RULES:-}; do echo "gamerule ${r/=/ }" >&3; done # 예: RULES="locator_bar=false"

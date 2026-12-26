@@ -30,6 +30,14 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
     private long wallStart;
     private long cpuStart;
 
+    /** 서버를 켠 뒤 자연 생성된 몹의 수입니다. */
+    private final java.util.Map<String, Integer> spawns = new java.util.concurrent.ConcurrentSkipListMap<>();
+
+    @EventHandler
+    public void onSpawn(org.bukkit.event.entity.CreatureSpawnEvent event) {
+        if (event.getSpawnReason() == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL) spawns.merge(event.getEntityType().name(), 1, Integer::sum);
+    }
+
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
@@ -64,7 +72,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
                 cpuStart = os.getProcessCpuTime();
                 recording = true;
             }
-            case "stop" -> stop(world, args[1]);
+            case "stop" -> { stop(world, args[1]); getLogger().info("SPAWNS " + args[1] + " total=" + spawns.values().stream().mapToInt(Integer::intValue).sum() + " " + spawns); }
             default -> { return false; }
         }
         return true;
