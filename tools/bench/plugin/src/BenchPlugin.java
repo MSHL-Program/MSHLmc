@@ -56,6 +56,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         switch (args[0]) {
             case "pregen" -> pregen(world);
             case "gen" -> generate(world, args[1], Integer.parseInt(args[2]), Integer.parseInt(args[3]));
+            case "crowd" -> crowd(world);
             case "scene" -> scene(world, args[1]);
             case "start" -> {
                 count = 0; loaded.set(0); generated.set(0);
@@ -86,6 +87,23 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         for (int x = 0; x < size; x++) for (int z = 0; z < size; z++) all.add(world.getChunkAtAsync(startX + x, z));
         java.util.concurrent.CompletableFuture.allOf(all.toArray(java.util.concurrent.CompletableFuture[]::new))
             .thenRun(() -> stop(world, name));
+    }
+
+    /** 접속한 모든 봇을 미리 만든 지역에 고르게 놓습니다. 봇이 도는 원에서 가장 높은 땅보다 조금 위에 둡니다. */
+    private void crowd(World world) {
+        List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
+        players.sort(Comparator.comparing(Player::getName));
+        int columns = (int) Math.ceil(Math.sqrt(players.size() * 1.25)), rows = (int) Math.ceil(players.size() / (double) columns);
+        for (int i = 0; i < players.size(); i++) {
+            double x = -260 + 520.0 * (i % columns + .5) / columns, z = -220 + 440.0 * (i / columns + .5) / rows;
+            int y = 0;
+            for (int k = 0; k < 32; k++) {
+                double a = Math.PI * 2 * k / 32;
+                y = Math.max(y, world.getHighestBlockYAt((int) (x + Math.cos(a) * 20 - 20), (int) (z + Math.sin(a) * 20)));
+            }
+            players.get(i).teleportAsync(new Location(world, x, y + 6, z));
+        }
+        getLogger().info("CROWD players=" + players.size());
     }
 
     /** 지역별로 스레드를 나누는 서버에서도 같은 코드가 돌도록 지역 스케줄러를 사용합니다. Paper와 MSHL에서는 메인 스레드에서 실행됩니다. */
