@@ -16,7 +16,7 @@ function readVar (b) { let r = 0; let s = 0; let x; do { if (pos >= b.length) re
 
 class Bot {
   constructor (i) {
-    this.i = i; this.state = 'login'; this.compressed = false; this.rest = null; this.home = null; this.t = Math.floor(Math.random() * 400)
+    this.i = i; this.state = 'login'; this.compressed = false; this.rest = null; this.seen = new Map(); this.at = null; this.home = null; this.t = Math.floor(Math.random() * 400)
     this.sock = net.connect(port, '127.0.0.1'); this.sock.setNoDelay(true)
     this.sock.on('connect', () => {
       const p = Buffer.alloc(2); p.writeUInt16BE(port)
@@ -55,6 +55,7 @@ class Bot {
     if (this.state === 'login') {
       if (id === s.compress) this.compressed = true
       else if (id === s.success) {
+        this.uuid = b.toString('hex', 0, 16)
         this.send('login_acknowledged'); this.state = 'configuration'
         this.send('settings', str('ko_kr'), Buffer.from([8, 0, 1, 127, 1, 0, 1, 0]))
       } else if (id === s.disconnect) console.log('KICK', this.i, b.toString().slice(0, 200))
@@ -68,30 +69,64 @@ class Bot {
       return
     }
     if (id === s.chunk_batch_finished) { const f = Buffer.alloc(4); f.writeFloatBE(64); return this.send('chunk_batch_received', f) }
+    if (id === s.tracked_waypoint) return this.waypoint(b)
     if (id === s.kick_disconnect) return console.log('KICK', this.i, b.toString().slice(0, 200))
     if (id === s.position) {
       pos = 0; const tp = readVar(b); const flags = b.readUInt32BE(pos + 56)
       const p = [0, 8, 16].map((o, k) => b.readDoubleBE(pos + o) + ((flags >> k) & 1 && this.home ? this.home[k] : 0))
       this.send('teleport_confirm', varint(tp))
       if (!this.home) { this.send('player_loaded'); console.log('JOINED', this.i) } else if (moving) corrections++
-      this.home = p; this.t = 0
+      this.home = p; this.at = p; this.t = 0
     }
+  }
+
+  waypoint (b) { // 위치 표시줄에 보일 내용을 기억해 두고 check에서 실제 위치와 비교합니다.
+    pos = 0; const op = readVar(b)
+    if (b[pos++] !== 1) return
+    const id = b.toString('hex', pos, pos += 16)
+    if (op === 1) return this.seen.delete(id)
+    const style = readVar(b); pos += style
+    if (b[pos++]) pos += 3
+    const type = readVar(b)
+    if (type === 1) this.seen.set(id, [type, readVar(b), readVar(b), readVar(b)])
+    else if (type === 2) this.seen.set(id, [type, readVar(b), readVar(b)])
+    else if (type === 3) this.seen.set(id, [type, b.readFloatBE(pos)])
+    else this.seen.set(id, [type])
   }
 
   move () { // 초당 5.6블록으로 반지름 20의 원을 그립니다.
     if (!this.home || this.state !== 'play') return
     const a = ++this.t * 0.28 / 20; const o = Buffer.alloc(25)
-    o.writeDoubleBE(this.home[0] + Math.cos(a) * 20 - 20, 0); o.writeDoubleBE(this.home[1], 8); o.writeDoubleBE(this.home[2] + Math.sin(a) * 20, 16)
+    this.at = [this.home[0] + Math.cos(a) * 20 - 20, this.home[1], this.home[2] + Math.sin(a) * 20]
+    this.at.forEach((v, k) => o.writeDoubleBE(v, k * 8))
     this.send('position', o)
   }
 }
 let corrections = 0
+function check () {
+  const n = [0, 0, 0, 0]; let missing = 0; let wrong = 0; const f = Math.floor
+  for (const a of bots) for (const b of bots) {
+    if (a === b || !a.at || !b.at) continue
+    const w = a.seen.get(b.uuid)
+    if (!w) { missing++; continue }
+    n[w[0]]++
+    if (w[0] === 1 && (w[1] !== f(b.at[0]) || w[2] !== f(b.at[1]) || w[3] !== f(b.at[2]))) wrong++
+    if (w[0] === 2 && (w[1] !== f(b.at[0]) >> 4 || w[2] !== f(b.at[2]) >> 4)) wrong++
+    if (w[0] === 3) { // 원본도 0.0087라디안보다 작은 변화는 보내지 않습니다.
+      const dx = a.at[0] - b.at[0]; const dz = a.at[2] - b.at[2]
+      const d = Math.abs(Math.atan2(dx, -dz) - w[1]) % (Math.PI * 2)
+      if (Math.min(d, Math.PI * 2 - d) > 0.0095) wrong++
+    }
+  }
+  console.log(`CHECK position=${n[1]} chunk=${n[2]} azimuth=${n[3]} missing=${missing} wrong=${wrong}`)
+}
 setInterval(() => { if (moving) for (const b of bots) b.move() }, 50)
 require('readline').createInterface({ input: process.stdin }).on('line', l => {
   const [c, n] = l.split(' ')
   if (c === 'join') { const from = bots.length; for (let i = from; i < Number(n); i++) setTimeout(() => bots.push(new Bot(i)), (i - from) * 100) }
   if (c === 'move') moving = true
   if (c === 'stop') moving = false
+  if (c === 'check') check()
   if (c === 'stat') { console.log(`STAT ${n} online=${bots.filter(b => b.home).length} packets=${packets} MB=${(bytes / 1e6).toFixed(1)} corrections=${corrections}`); bytes = packets = corrections = 0 }
   if (c === 'quit') process.exit(0)
 })

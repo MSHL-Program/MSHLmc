@@ -41,6 +41,7 @@ if [ "${SCENES:-}" = gen ]; then # 봇 없이 새 청크 900개를 만드는 시
 fi
 if [ "${SCENES:-}" = crowd ]; then # 인원을 늘려 가며 잽니다. STAGES로 단계를 바꿉니다.
   echo 'gamerule spawn_radius 0' >&3
+  for r in ${RULES:-}; do echo "gamerule ${r/=/ }" >&3; done # 예: RULES="locator_bar=false"
   taskset -c "${BOT_CPUS:-3}" node "$HERE/crowd.js" "$PORT" <bin >bots.log 2>&1 & BP=$!
   for n in ${STAGES:-50 100 200}; do
     echo "join $n" >&4
@@ -48,10 +49,10 @@ if [ "${SCENES:-}" = crowd ]; then # 인원을 늘려 가며 잽니다. STAGES�
     echo stop >&4; sleep 1; echo 'bench crowd' >&3; sleep 4; echo move >&4; sleep $((WARM + n / 5))
     echo 'stat warm' >&4; echo 'bench start' >&3; B0=$(awk '{print $14+$15}' /proc/$BP/stat); sleep "$SECS"
     B1=$(awk '{print $14+$15}' /proc/$BP/stat); echo "봇 CPU $n명: $(( (B1-B0)*100/$(getconf CLK_TCK)/SECS ))%"
-    echo "bench stop crowd$n" >&3; echo "stat $n" >&4; sleep 1
+    echo "bench stop crowd$n" >&3; echo "stat $n" >&4; echo stop >&4; sleep 5; echo check >&4; sleep 1
   done
   finish; kill $BP 2>/dev/null; grep -o 'RESULT .*' out.log | sed "s/RESULT {/{\"server\":\"$NAME\",/"
-  grep STAT bots.log; grep -E 'KICK|ERROR' bots.log | cut -c1-200 | sort | uniq -c | head -5; exit 0
+  grep -E 'STAT|CHECK' bots.log; grep -E 'KICK|ERROR' bots.log | cut -c1-200 | sort | uniq -c | head -5; exit 0
 fi
 taskset -c "${BOT_CPUS:-3}" node "$HERE/bots.js" "$PORT" "$BOTS" <bin >bots.log 2>&1 & BP=$!
 for _ in $(seq 60); do [ "$(grep -c JOINED bots.log)" = "$BOTS" ] && break; sleep 1; done

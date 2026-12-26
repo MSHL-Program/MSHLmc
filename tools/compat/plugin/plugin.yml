@@ -1,0 +1,9 @@
+name: CompatProbe
+version: 1.0
+main: CompatProbe
+api-version: '1.21'
+depend: [Vault, PlaceholderAPI, ProtocolLib]
+commands:
+  probe: {}
+permissions:
+  probe.vip: {default: false}

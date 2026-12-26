@@ -1,0 +1,5 @@
+{
+  "name": "mshl-compat",
+  "private": true,
+  "dependencies": { "mineflayer": "^4.39.1", "vec3": "^0.1.10" }
+}

@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 09:54:42 +0000
+Subject: [PATCH] MSHL - Update the locator bar once per tick
+
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index e052f76bae3acad09b5e6e8320153e7978b372fd..bfba96c7d3f5560644b20026b85c8c6bb63bc3fb 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -2003,6 +2003,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+ 
+         profilerFiller.popPush("connection");
+         this.tickConnection();
++        for (final ServerLevel level : this.getAllLevels()) level.getWaypointManager().mshl$flushUpdates(); // MSHL - Update the locator bar once per tick
+         profilerFiller.popPush("players");
+         this.playerList.tick();
+         profilerFiller.popPush("debugSubscribers");
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index 81b60e5f6ed263e8bfabd673e3b0fb74efc5a9ba..e9554bd0ed8b598721b40891b6fce39d493026e2 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -29,6 +29,39 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     }
+     // Leaf end - SparklyPaper - parallel world ticking
+ 
++    // MSHL start - Update the locator bar once per tick
++    private final Set<WaypointTransmitter> dirtyWaypoints = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
++    private final Set<ServerPlayer> dirtyPlayers = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
++
++    /**
++     * Brings every connection touched by movement in this tick up to date, once per receiver/source pair.
++     * Runs on the main thread after player connections have ticked, so clients still get the update in the same tick.
++     */
++    public void mshl$flushUpdates() {
++        if (this.dirtyWaypoints.isEmpty() && this.dirtyPlayers.isEmpty()) return;
++        if (this.locatorBarEnabled) {
++            final ServerPlayer[] receivers = this.players.toArray(new ServerPlayer[0]);
++            final WaypointTransmitter[] all = this.waypoints.toArray(new WaypointTransmitter[0]);
++            final WaypointTransmitter[] moved = this.dirtyWaypoints.toArray(new WaypointTransmitter[0]);
++            for (final ServerPlayer receiver : receivers) {
++                final Map<WaypointTransmitter, WaypointTransmitter.Connection> row = this.connections.row(receiver);
++                // a receiver that moved needs every source, otherwise only the sources that moved
++                for (final WaypointTransmitter waypoint : this.dirtyPlayers.contains(receiver) ? all : moved) {
++                    if (waypoint == receiver) continue;
++                    final WaypointTransmitter.Connection connection = row.get(waypoint);
++                    if (connection != null) {
++                        this.updateConnection(receiver, waypoint, connection);
++                    } else {
++                        this.createConnection(receiver, waypoint);
++                    }
++                }
++            }
++        }
++        this.dirtyWaypoints.clear();
++        this.dirtyPlayers.clear();
++    }
++    // MSHL end - Update the locator bar once per tick
++
+     @Override
+     public void trackWaypoint(WaypointTransmitter waypoint) {
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
+@@ -45,6 +78,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot update waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
+         if (this.waypoints.contains(waypoint)) {
++            if (org.dreeam.leaf.config.modules.opt.OptimizeWaypoint.oncePerTick) { this.dirtyWaypoints.add(waypoint); return; } // MSHL - Update the locator bar once per tick
+             Map<ServerPlayer, WaypointTransmitter.Connection> map = Tables.transpose(this.connections).row(waypoint);
+             SetView<ServerPlayer> set = Sets.difference(this.players, map.keySet());
+ 
+@@ -64,6 +98,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         this.connections.column(waypoint).forEach((serverPlayer, connection) -> connection.disconnect());
+         Tables.transpose(this.connections).row(waypoint).clear();
+         this.waypoints.remove(waypoint);
++        this.dirtyWaypoints.remove(waypoint); // MSHL - Update the locator bar once per tick
+     }
+ 
+     public void addPlayer(ServerPlayer player) {
+@@ -83,6 +118,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     public void updatePlayer(ServerPlayer player) {
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, "Cannot update player for waypoints off-main"); // Leaf - SparklyPaper - parallel world ticking
++        if (org.dreeam.leaf.config.modules.opt.OptimizeWaypoint.oncePerTick && this.players.contains(player)) { this.dirtyPlayers.add(player); return; } // MSHL - Update the locator bar once per tick
+         Map<WaypointTransmitter, WaypointTransmitter.Connection> map = this.connections.row(player);
+         SetView<WaypointTransmitter> set = Sets.difference(this.waypoints, map.keySet());
+ 
+@@ -103,6 +139,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         });
+         this.untrackWaypoint((WaypointTransmitter)player);
+         this.players.remove(player);
++        this.dirtyPlayers.remove(player); // MSHL - Update the locator bar once per tick
+     }
+ 
+     public void breakAllConnections() {
