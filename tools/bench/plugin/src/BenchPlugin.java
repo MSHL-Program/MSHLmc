@@ -73,6 +73,8 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
                 recording = true;
             }
             case "stop" -> { stop(world, args[1]); getLogger().info("SPAWNS " + args[1] + " total=" + spawns.values().stream().mapToInt(Integer::intValue).sum() + " " + spawns); }
+            case "chaos" -> new Chaos(this, world).start();
+            case "check" -> Chaos.check(this);
             default -> { return false; }
         }
         return true;

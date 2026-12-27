@@ -70,6 +70,10 @@ public final class SpawnScout {
         }
     }
 
+    public static boolean isWorker() {
+        return Thread.currentThread() instanceof Worker;
+    }
+
     public static void bailIfScouting() {
         final Thread thread = Thread.currentThread();
         if (thread instanceof Worker || thread == scoutingMain) {
