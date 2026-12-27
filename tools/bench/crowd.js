@@ -7,7 +7,7 @@ const ids = (state, dir) => Object.fromEntries(Object.entries(data.protocol[stat
 const S2C = { login: ids('login', 'toClient'), configuration: ids('configuration', 'toClient'), play: ids('play', 'toClient') }
 const C2S = { login: ids('login', 'toServer'), configuration: ids('configuration', 'toServer'), play: ids('play', 'toServer') }
 const bots = []
-let moving = false; let bytes = 0; let packets = 0
+let moving = false; let fighting = false; let bytes = 0; let packets = 0
 
 const varint = n => { const o = []; n >>>= 0; do { let b = n & 127; n >>>= 7; if (n) b |= 128; o.push(b) } while (n); return Buffer.from(o) }
 const str = s => { const b = Buffer.from(s); return Buffer.concat([varint(b.length), b]) }
@@ -68,6 +68,7 @@ class Bot {
       else if (id === s.finish_configuration) { this.send('finish_configuration'); this.state = 'play' }
       return
     }
+    if (id === s.login) { this.id = b.readInt32BE(0); return }
     if (id === s.chunk_batch_finished) { const f = Buffer.alloc(4); f.writeFloatBE(64); return this.send('chunk_batch_received', f) }
     if (id === s.tracked_waypoint) return this.waypoint(b)
     if (id === s.kick_disconnect) return console.log('KICK', this.i, b.toString().slice(0, 200))
@@ -94,15 +95,23 @@ class Bot {
     else this.seen.set(id, [type])
   }
 
-  move () { // 초당 5.6블록으로 반지름 20의 원을 그립니다.
+  move () { // 초당 5.6블록으로 원을 그립니다. 반지름은 20이고, 싸울 때는 3입니다.
     if (!this.home || this.state !== 'play') return
-    const a = ++this.t * 0.28 / 20; const o = Buffer.alloc(25)
-    this.at = [this.home[0] + Math.cos(a) * 20 - 20, this.home[1], this.home[2] + Math.sin(a) * 20]
+    const r = fighting ? 3 : 20; const a = ++this.t * 0.28 / r; const o = Buffer.alloc(25)
+    this.at = [this.home[0] + Math.cos(a) * r - r, this.home[1], this.home[2] + Math.sin(a) * r]
     this.at.forEach((v, k) => o.writeDoubleBE(v, k * 8))
     this.send('position', o)
+    if (fighting && this.t % 13 === this.i % 13) this.attack()
+  }
+
+  attack () { // 가장 가까운 봇을 때립니다.
+    let near = null; let best = 9
+    for (const b of bots) if (b !== this && b.at && b.id) { const d = (b.at[0] - this.at[0]) ** 2 + (b.at[2] - this.at[2]) ** 2; if (d < best) { best = d; near = b } }
+    if (near) { this.send('use_entity', varint(near.id), varint(1), Buffer.from([0])); attacks++ }
+    this.send('arm_animation', varint(0))
   }
 }
-let corrections = 0
+let corrections = 0; let attacks = 0
 function check () {
   const n = [0, 0, 0, 0]; let missing = 0; let wrong = 0; const f = Math.floor
   for (const a of bots) for (const b of bots) {
@@ -125,8 +134,9 @@ require('readline').createInterface({ input: process.stdin }).on('line', l => {
   const [c, n] = l.split(' ')
   if (c === 'join') { const from = bots.length; for (let i = from; i < Number(n); i++) setTimeout(() => bots.push(new Bot(i)), (i - from) * 100) }
   if (c === 'move') moving = true
+  if (c === 'fight') moving = fighting = true
   if (c === 'stop') moving = false
   if (c === 'check') check()
-  if (c === 'stat') { console.log(`STAT ${n} online=${bots.filter(b => b.home).length} packets=${packets} MB=${(bytes / 1e6).toFixed(1)} corrections=${corrections}`); bytes = packets = corrections = 0 }
+  if (c === 'stat') { console.log(`STAT ${n} online=${bots.filter(b => b.home).length} packets=${packets} MB=${(bytes / 1e6).toFixed(1)} corrections=${corrections} attacks=${attacks}`); bytes = packets = corrections = attacks = 0 }
   if (c === 'quit') process.exit(0)
 })

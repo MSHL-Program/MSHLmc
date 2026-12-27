@@ -65,6 +65,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
             case "pregen" -> pregen(world);
             case "gen" -> generate(world, args[1], Integer.parseInt(args[2]), Integer.parseInt(args[3]));
             case "crowd" -> crowd(world);
+            case "fight" -> fight(world);
             case "scene" -> scene(world, args[1]);
             case "start" -> {
                 count = 0; loaded.set(0); generated.set(0);
@@ -101,6 +102,35 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
     }
 
     /** 접속한 모든 봇을 미리 만든 지역에 고르게 놓습니다. 봇이 도는 원에서 가장 높은 땅보다 조금 위에 둡니다. */
+    /** 모두 한곳에 모여 서로와 몹을 때리고, 1초에 4번 엔드 수정만 한 폭발이 일어납니다. */
+    private void fight(World world) {
+        java.util.Random random = new java.util.Random(42);
+        for (int x = -28; x <= 28; x++) for (int z = -28; z <= 28; z++) {
+            world.getBlockAt(x, 200, z).setType(Material.OBSIDIAN, false);
+            for (int y = 201; y <= 204; y++) world.getBlockAt(x, y, z).setType(Math.max(Math.abs(x), Math.abs(z)) == 28 ? Material.OBSIDIAN : Material.AIR, false);
+        }
+        List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
+        players.sort(Comparator.comparing(Player::getName));
+        int side = (int) Math.ceil(Math.sqrt(players.size()));
+        for (int i = 0; i < players.size(); i++) {
+            Player player = players.get(i);
+            player.setGameMode(GameMode.SURVIVAL);
+            player.getInventory().setItemInMainHand(new org.bukkit.inventory.ItemStack(Material.DIAMOND_SWORD));
+            player.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.RESISTANCE, -1, 3));
+            player.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.REGENERATION, -1, 5));
+            player.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SATURATION, -1, 0));
+            player.teleportAsync(new Location(world, -17 + 40.0 * (i % side + .5) / side, 201, -20 + 40.0 * (i / side + .5) / side));
+        }
+        EntityType[] types = {EntityType.ZOMBIE, EntityType.SKELETON, EntityType.SPIDER, EntityType.HUSK};
+        List<Entity> mobs = new ArrayList<>();
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            mobs.removeIf(mob -> !mob.isValid());
+            while (mobs.size() < 150) mobs.add(world.spawnEntity(new Location(world, random.nextInt(50) - 25, 201, random.nextInt(50) - 25), types[random.nextInt(types.length)]));
+        }, 60, 20);
+        Bukkit.getScheduler().runTaskTimer(this, () -> world.createExplosion(new Location(world, random.nextInt(44) - 22, 201.5, random.nextInt(44) - 22), 6F, false, true), 80, 5);
+        getLogger().info("CROWD fight players=" + players.size());
+    }
+
     private void crowd(World world) {
         List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
         players.sort(Comparator.comparing(Player::getName));
