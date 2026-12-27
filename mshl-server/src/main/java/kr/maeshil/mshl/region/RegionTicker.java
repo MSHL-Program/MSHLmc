@@ -220,7 +220,9 @@ public final class RegionTicker {
         }
         level.environmentAttributes().mshl$fillTickCache();
         for (final Long2ObjectLinkedOpenHashMap<List<Entity>> colour : colours) {
-            tickRound(level, list, new ArrayList<>(colour.values()), tickEntity);
+            final List<Region> regions = new ArrayList<>(colour.size());
+            colour.forEach((key, entities) -> regions.add(new Region((int) (key >> 32), (int) (long) key, entities)));
+            tickRound(level, list, regions, tickEntity);
         }
         if (TRACE) {
             if (level.dimension() == net.minecraft.world.level.Level.OVERWORLD) ticks++;
@@ -230,19 +232,19 @@ public final class RegionTicker {
         return true;
     }
 
-    private static void tickRound(final ServerLevel level, final EntityTickList list, final List<List<Entity>> regions, final Consumer<Entity> tickEntity) {
+    private static void tickRound(final ServerLevel level, final EntityTickList list, final List<Region> regions, final Consumer<Entity> tickEntity) {
         int entities = 0;
-        for (final List<Entity> region : regions) entities += region.size();
+        for (final Region region : regions) entities += region.entities.size();
         if (regions.size() < 2 || entities < MIN_ENTITIES) {
-            for (final List<Entity> region : regions) {
-                for (final Entity entity : region) {
+            for (final Region region : regions) {
+                for (final Entity entity : region.entities) {
                     if (list.contains(entity)) tickEntity.accept(entity);
                 }
             }
             return;
         }
         final long start = TRACE ? System.nanoTime() : 0L;
-        regions.sort(Comparator.comparingInt((List<Entity> region) -> region.size()).reversed());
+        regions.sort(Comparator.comparingInt((Region region) -> region.entities.size()).reversed());
         final Round round = new Round(level, list, regions, tickEntity);
         ThreadPoolExecutor pool = RegionTicker.pool;
         if (pool == null) {
@@ -282,8 +284,16 @@ public final class RegionTicker {
         }
     }
 
-    private record Round(ServerLevel level, EntityTickList list, List<List<Entity>> regions, Consumer<Entity> tickEntity, AtomicInteger next, AtomicInteger finished) {
-        private Round(final ServerLevel level, final EntityTickList list, final List<List<Entity>> regions, final Consumer<Entity> tickEntity) {
+    private record Region(int x, int z, List<Entity> entities) {
+        /** Still in the region, or at most one chunk outside of it. */
+        private boolean isNear(final Entity entity) {
+            final int x = entity.chunkPosition().x - (this.x << REGION_SHIFT), z = entity.chunkPosition().z - (this.z << REGION_SHIFT);
+            return x >= -1 && x <= REGION_CHUNKS && z >= -1 && z <= REGION_CHUNKS;
+        }
+    }
+
+    private record Round(ServerLevel level, EntityTickList list, List<Region> regions, Consumer<Entity> tickEntity, AtomicInteger next, AtomicInteger finished) {
+        private Round(final ServerLevel level, final EntityTickList list, final List<Region> regions, final Consumer<Entity> tickEntity) {
             this(level, list, regions, tickEntity, new AtomicInteger(), new AtomicInteger());
         }
 
@@ -291,10 +301,20 @@ public final class RegionTicker {
             final boolean worker = Thread.currentThread() instanceof RegionThread;
             for (int i; (i = this.next.getAndIncrement()) < this.regions.size(); ) {
                 try {
-                    for (final Entity entity : this.regions.get(i)) {
+                    final Region region = this.regions.get(i);
+                    for (final Entity entity : region.entities) {
                         if (worker) enter();
                         try {
-                            if (this.list.contains(entity)) this.tickEntity.accept(entity); // reports failures itself
+                            if (this.list.contains(entity)) {
+                                if (region.isNear(entity)) {
+                                    this.tickEntity.accept(entity); // reports failures itself
+                                } else {
+                                    // A plugin moved it next to mobs that another thread may be ticking right now.
+                                    later.add(() -> {
+                                        if (this.list.contains(entity)) this.tickEntity.accept(entity);
+                                    });
+                                }
+                            }
                         } catch (final Throwable throwable) {
                             LOGGER.error("Failed to tick {}", entity, throwable);
                         } finally {

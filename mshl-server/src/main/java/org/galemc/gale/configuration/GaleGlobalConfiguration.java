@@ -10,7 +10,7 @@ import org.bukkit.plugin.java.JavaPluginLoader;
 
 @SuppressWarnings({"CanBeFinal", "FieldCanBeLocal", "FieldMayBeFinal", "InnerClassMayBeStatic"})
 public class GaleGlobalConfiguration extends ConfigurationPart {
-    static final int CURRENT_VERSION = 1;
+    static final int CURRENT_VERSION = 2; // MSHL - vanilla defaults
     private static GaleGlobalConfiguration instance;
 
     public static GaleGlobalConfiguration get() {
@@ -33,7 +33,7 @@ public class GaleGlobalConfiguration extends ConfigurationPart {
         public class ReducedIntervals extends ConfigurationPart {
 
             public int increaseTimeStatistics = 1; // Gale - Hydrinity - increase time statistics in intervals
-            public int updateEntityLineOfSight = 4; // Gale - Petal - reduce line of sight updates
+            public int updateEntityLineOfSight = 1; /* MSHL - vanilla default */ // Gale - Petal - reduce line of sight updates
 
             @PostProcess
             public void postProcess() {

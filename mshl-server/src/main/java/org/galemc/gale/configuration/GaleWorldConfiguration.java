@@ -14,7 +14,7 @@ import org.spongepowered.configurate.objectmapping.meta.Setting;
 @SuppressWarnings({"FieldCanBeLocal", "FieldMayBeFinal", "InnerClassMayBeStatic"})
 public class GaleWorldConfiguration extends ConfigurationPart {
     private static final Logger LOGGER = LogUtils.getLogger();
-    public static final int CURRENT_VERSION = 1;
+    public static final int CURRENT_VERSION = 2; // MSHL - vanilla defaults
 
     private transient final SpigotWorldConfig spigotConfig;
     private transient final Identifier worldKey;
@@ -43,12 +43,12 @@ public class GaleWorldConfiguration extends ConfigurationPart {
 
         public class MaxProjectileChunkLoads extends ConfigurationPart {
 
-            public int perTick = 10;
+            public int perTick = -1; // MSHL - vanilla default - projectiles over the limit stop in the air forever
 
             public PerProjectile perProjectile;
 
             public class PerProjectile extends ConfigurationPart {
-                public int max = 10;
+                public int max = -1; // MSHL - vanilla default
                 public boolean resetMovementAfterReachLimit = false;
                 public boolean removeFromWorldAfterReachLimit = false;
             }
@@ -60,8 +60,8 @@ public class GaleWorldConfiguration extends ConfigurationPart {
 
         public class ReducedIntervals extends ConfigurationPart {
 
-            public int checkStuckInWall = 10; // Gale - Pufferfish - reduce in wall checks
-            public int villagerItemRepickup = 100; // Gale - EMC - reduce villager item re-pickup
+            public int checkStuckInWall = 1; /* MSHL - vanilla default */ // Gale - Pufferfish - reduce in wall checks
+            public int villagerItemRepickup = -1; /* MSHL - vanilla default */ // Gale - EMC - reduce villager item re-pickup
 
         }
 

@@ -221,8 +221,24 @@ public class GaleConfigurations extends Configurations<GaleGlobalConfiguration, 
             }
             builder.build().apply(node);
         }
+        // MSHL start - vanilla defaults
+        if (version.getInt() < 2) {
+            replaceOldDefault(node, 10, -1, "small-optimizations", "max-projectile-chunk-loads", "per-tick");
+            replaceOldDefault(node, 10, -1, "small-optimizations", "max-projectile-chunk-loads", "per-projectile", "max");
+            replaceOldDefault(node, 10, 1, "small-optimizations", "reduced-intervals", "check-stuck-in-wall");
+            replaceOldDefault(node, 100, -1, "small-optimizations", "reduced-intervals", "villager-item-repickup");
+            version.raw(2);
+        }
+        // MSHL end - vanilla defaults
         // ADD FUTURE TRANSFORMS HERE
     }
+
+    // MSHL start - vanilla defaults - files of older builds contain the old defaults, values the owner changed stay
+    private static void replaceOldDefault(final ConfigurationNode root, final int oldDefault, final int newDefault, final Object... path) {
+        final ConfigurationNode node = root.node(path);
+        if (!node.virtual() && node.getInt(newDefault) == oldDefault) node.raw(newDefault);
+    }
+    // MSHL end - vanilla defaults
 
     @Override
     protected void applyGlobalConfigTransformations(ConfigurationNode node) throws ConfigurateException {
@@ -233,6 +249,13 @@ public class GaleConfigurations extends Configurations<GaleGlobalConfiguration, 
             }
             builder.build().apply(node);
         }
+        // MSHL start - vanilla defaults
+        final ConfigurationNode version = node.node(Configuration.VERSION_FIELD);
+        if (version.getInt() < 2) {
+            replaceOldDefault(node, 4, 1, "small-optimizations", "reduced-intervals", "update-entity-line-of-sight");
+            version.raw(2);
+        }
+        // MSHL end - vanilla defaults
         // ADD FUTURE TRANSFORMS HERE
     }
 
