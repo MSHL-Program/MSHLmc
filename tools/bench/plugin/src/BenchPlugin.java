@@ -23,6 +23,10 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
     private static final int SPACING = 112;
     private final OperatingSystemMXBean os = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
     private final double[] ticks = new double[20_000];
+    private static final int BLOCK = 40;
+    private java.lang.reflect.Field toggled; // 측정하는 동안 껐다 켤 설정
+    private final boolean[] toggledOn = new boolean[20_000];
+    private boolean firstOn;
     private volatile boolean recording;
     private int count;
     private final java.util.concurrent.atomic.AtomicInteger loaded = new java.util.concurrent.atomic.AtomicInteger();
@@ -46,6 +50,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onTick(ServerTickEndEvent event) {
         if (recording && count < ticks.length) ticks[count++] = event.getTickDuration();
+        if (recording && toggled != null && count % BLOCK == 0) toggle();
     }
 
     @EventHandler
@@ -64,6 +69,13 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         switch (args[0]) {
             case "pregen" -> pregen(world);
             case "gen" -> generate(world, args[1], Integer.parseInt(args[2]), Integer.parseInt(args[3]));
+            case "toggle" -> {
+                try {
+                    toggled = Class.forName(args[1]).getField("enabled");
+                } catch (ReflectiveOperationException e) {
+                    getLogger().warning("ERROR " + e);
+                }
+            }
             case "crowd" -> crowd(world);
             case "fight" -> fight(world);
             case "scene" -> scene(world, args[1]);
@@ -71,6 +83,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
                 count = 0; loaded.set(0); generated.set(0);
                 wallStart = System.nanoTime();
                 cpuStart = os.getProcessCpuTime();
+                if (toggled != null) toggle();
                 recording = true;
             }
             case "stop" -> { stop(world, args[1]); getLogger().info("SPAWNS " + args[1] + " total=" + spawns.values().stream().mapToInt(Integer::intValue).sum() + " " + spawns); }
@@ -280,11 +293,40 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         }, 1, 1);
     }
 
+    /** 켠 40틱과 끈 40틱을 한 묶음으로 번갈아 잽니다. 주기적으로 도는 작업이 한쪽에 몰리지 않도록 묶음마다 순서를 무작위로 정합니다. */
+    private void toggle() {
+        int block = count / BLOCK;
+        if (block % 2 == 0) firstOn = java.util.concurrent.ThreadLocalRandom.current().nextBoolean();
+        boolean on = (block % 2 == 0) == firstOn;
+        if (block < toggledOn.length) toggledOn[block] = on;
+        try {
+            toggled.setBoolean(null, on);
+        } catch (ReflectiveOperationException e) {
+            getLogger().warning("ERROR " + e);
+        }
+    }
+
+    private void compareToggled(String name) {
+        double sumOn = 0, sumOff = 0, sum = 0, squares = 0;
+        int pairs = count / BLOCK / 2, faster = 0;
+        for (int p = 0; p < pairs; p++) {
+            double[] mean = new double[2];
+            for (int b = 0; b < 2; b++) for (int i = 0; i < BLOCK; i++) mean[toggledOn[p * 2 + b] ? 1 : 0] += ticks[(p * 2 + b) * BLOCK + i] / BLOCK;
+            double saved = mean[0] - mean[1];
+            sumOff += mean[0]; sumOn += mean[1]; sum += saved; squares += saved * saved;
+            if (saved > 0) faster++;
+        }
+        double saved = sum / pairs;
+        getLogger().info(String.format(java.util.Locale.ROOT, "TOGGLE %s pairs=%d off=%.2fms on=%.2fms saved=%.2fms error=%.2fms faster=%d/%d", name, pairs, sumOff / pairs, sumOn / pairs, saved,
+            Math.sqrt((squares / pairs - saved * saved) / Math.max(1, pairs - 1)), faster, pairs));
+    }
+
     private void stop(World world, String name) {
         if (name.equals("factory")) checkFactory();
         recording = false;
         double seconds = (System.nanoTime() - wallStart) / 1e9;
         double cores = (os.getProcessCpuTime() - cpuStart) / 1e9 / seconds;
+        if (toggled != null) compareToggled(name);
         double[] t = Arrays.copyOf(ticks, count);
         Arrays.sort(t);
         double avg = Arrays.stream(t).average().orElse(0);

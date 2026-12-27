@@ -1,0 +1,173 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 08:57:59 +0000
+Subject: [PATCH] MSHL - Parallel entity tracking
+
+
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index ace8962353cb54fce23f696157524d615c89a762..7721c702e84c492bb24824a9a77dbf528fc3fbfe 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1059,19 +1059,29 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         final ca.spottedleaf.moonrise.patches.chunk_system.level.entity.server.ServerEntityLookup entityLookup = (ca.spottedleaf.moonrise.patches.chunk_system.level.entity.server.ServerEntityLookup)((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getEntityLookup();;
+ 
+         final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.entity.Entity> trackerEntities = entityLookup.trackerEntities;
++        final kr.maeshil.mshl.tracker.TrackerScout scout = kr.maeshil.mshl.tracker.TrackerScout.run(this.level, trackerEntities); // MSHL - Parallel entity tracking
+         final Entity[] trackerEntitiesRaw = trackerEntities.getRawDataUnchecked();
+         for (int i = 0, len = trackerEntities.size(); i < len; ++i) {
+             final Entity entity = trackerEntitiesRaw[i];
++            if (entity == null) continue; // MSHL - a plugin may remove entities from the list in the tracking events
+             final ChunkMap.TrackedEntity tracker = ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity();
+             if (tracker == null) {
+                 continue;
+             }
+-            ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$tick(((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers);
++            // MSHL start - Parallel entity tracking
++            final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk nearbyPlayers = ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers;
++            if (scout != null) {
++                scout.tick(i, entity, tracker, nearbyPlayers);
++            } else {
++                tracker.moonrise$tick(nearbyPlayers);
++            }
++            // MSHL end - Parallel entity tracking
+             if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$hasPlayers()
+                 || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
+                 tracker.serverEntity.sendChanges();
+             }
+         }
++        if (scout != null) kr.maeshil.mshl.tracker.TrackerScout.finish(); // MSHL - Parallel entity tracking
+     }
+     // Paper end - optimise entity tracker
+ 
+@@ -1647,6 +1657,68 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             return false;
+         }
+ 
++        // MSHL start - Parallel entity tracking
++        /** Only reads. True when moonrise$tick would change nothing. Must decide like updatePlayerMulti. */
++        public final boolean mshl$isUpToDate(final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.@Nullable TrackedChunk chunk) {
++            final Entity entity = this.entity;
++            final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> players = chunk == null ? null : chunk.getPlayers(ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.VIEW_DISTANCE);
++            if (players == null) {
++                return this.seenBy.isEmpty() && this.lastTrackedChunk == null;
++            }
++
++            final double x = entity.getX();
++            final double y = entity.getY();
++            final double z = entity.getZ();
++            final int chunkX = entity.chunkPosition().x;
++            final int chunkZ = entity.chunkPosition().z;
++            final int range = this.getEffectiveRange();
++            final double rangeY = ChunkMap.this.level.paperConfig().entities.trackingRangeY.enabled ? ChunkMap.this.level.paperConfig().entities.trackingRangeY.get(entity, -1) : -1;
++            final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
++            int visible = 0;
++            for (int i = 0, len = players.size(); i < len; ++i) {
++                final ServerPlayer player = playersRaw[i];
++                if (player == entity) {
++                    continue;
++                }
++                if (player.getClass() != ServerPlayer.class && kr.maeshil.mshl.tracker.TrackerScout.isFromPlugin(player)) {
++                    return false;
++                }
++                final double dx = player.getX() - x;
++                final double dy = player.getY() - y;
++                final double dz = player.getZ() - z;
++                final double distance = Math.min(range, ChunkMap.this.getPlayerViewDistance(player) * 16);
++                boolean sees = dx * dx + dz * dz <= distance * distance
++                    && (rangeY == -1 || dy * dy <= rangeY * rangeY)
++                    && entity.broadcastToPlayer(player)
++                    && ChunkMap.this.isChunkTracked(player, chunkX, chunkZ);
++                if (sees) {
++                    // only the main thread may create the Bukkit entities
++                    final org.bukkit.craftbukkit.entity.CraftEntity bukkitEntity = entity.getBukkitEntityRaw();
++                    final org.bukkit.craftbukkit.entity.CraftEntity bukkitPlayer = player.getBukkitEntityRaw();
++                    if (bukkitEntity == null || bukkitPlayer == null) {
++                        return false;
++                    }
++                    sees = ((org.bukkit.craftbukkit.entity.CraftPlayer)bukkitPlayer).canSeeChunkMapUpdatePlayer(bukkitEntity);
++                }
++                if (sees != this.seenBy.contains(player.connection)) {
++                    return false;
++                }
++                if (sees) {
++                    ++visible;
++                }
++            }
++            return visible == this.seenBy.size(); // otherwise somebody has left the list and has to be removed
++        }
++
++        public final void mshl$markUpToDate(final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.@Nullable TrackedChunk chunk) {
++            if (chunk == null || chunk.getPlayers(ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.VIEW_DISTANCE) == null) {
++                return; // had no viewers and still has none
++            }
++            this.lastChunkUpdate = chunk.getUpdateCount();
++            this.lastTrackedChunk = chunk;
++        }
++        // MSHL end - Parallel entity tracking
++
+         public void updatePlayers(List<ServerPlayer> playersList) {
+             boolean updated = false;
+             for (ServerPlayer serverPlayer : playersList) {
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 67c13021344c93049f218b9dd5a0fccba09be75d..a7330b31cf516ec64095ecb4e8712e8783ff1d43 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -2727,6 +2727,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+ 
+     public void setCamera(@Nullable Entity entityToSpectate) {
+         Entity camera = this.getCamera();
++        kr.maeshil.mshl.tracker.TrackerScout.stateChanged(); // MSHL - Parallel entity tracking
+         this.camera = (Entity)(entityToSpectate == null ? this : entityToSpectate);
+         if (camera != this.camera) {
+             // Paper start - Add PlayerStartSpectatingEntityEvent and PlayerStopSpectatingEntity
+diff --git a/net/minecraft/server/level/ServerPlayerGameMode.java b/net/minecraft/server/level/ServerPlayerGameMode.java
+index e9c58fc9bb16f8605410fe85971a7d4b1c3d3915..4d397e18a510021b1ec86d4ba97dc7f48c8bf047 100644
+--- a/net/minecraft/server/level/ServerPlayerGameMode.java
++++ b/net/minecraft/server/level/ServerPlayerGameMode.java
+@@ -100,6 +100,7 @@ public class ServerPlayerGameMode {
+     protected void setGameModeForPlayer(GameType gameModeForPlayer, @Nullable GameType previousGameModeForPlayer) {
+         this.previousGameModeForPlayer = previousGameModeForPlayer;
+         this.gameModeForPlayer = gameModeForPlayer;
++        kr.maeshil.mshl.tracker.TrackerScout.stateChanged(); // MSHL - Parallel entity tracking
+         Abilities abilities = this.player.getAbilities();
+         gameModeForPlayer.updatePlayerAbilities(abilities);
+     }
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 2a5e0862755d12a97f5376bb7dc3c1d5b1fdd642..297b398fac8f4405b72d5883d5fe371ec8fead23 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -3522,6 +3522,7 @@ public abstract class Entity implements SyncedDataHolder, DebugValueSource, Name
+             throw new IllegalStateException("Use x.startRiding(y), not y.addPassenger(x)");
+         } else {
+             if (this.passengers == EMPTY_PASSENGERS) { // Leaf - Optimize map lookups with isEmpty check
++                kr.maeshil.mshl.tracker.TrackerScout.stateChanged(); // MSHL - Parallel entity tracking
+                 this.passengers = ImmutableList.of(passenger);
+             } else {
+                 List<Entity> list = Lists.newArrayList(this.passengers);
+@@ -3531,6 +3532,7 @@ public abstract class Entity implements SyncedDataHolder, DebugValueSource, Name
+                     list.add(passenger);
+                 }
+ 
++                kr.maeshil.mshl.tracker.TrackerScout.stateChanged(); // MSHL - Parallel entity tracking
+                 this.passengers = ImmutableList.copyOf(list);
+             }
+ 
+@@ -3589,8 +3591,10 @@ public abstract class Entity implements SyncedDataHolder, DebugValueSource, Name
+             // Purpur end - Ridables
+ 
+             if (this.passengers.size() == 1 && this.passengers.get(0) == passenger) {
++                kr.maeshil.mshl.tracker.TrackerScout.stateChanged(); // MSHL - Parallel entity tracking
+                 this.passengers = ImmutableList.of();
+             } else {
++                kr.maeshil.mshl.tracker.TrackerScout.stateChanged(); // MSHL - Parallel entity tracking
+                 this.passengers = this.passengers.stream().filter(entity -> entity != passenger).collect(ImmutableList.toImmutableList());
+             }
+ 
+@@ -5306,6 +5310,7 @@ public abstract class Entity implements SyncedDataHolder, DebugValueSource, Name
+         }
+         // Paper end - Block invalid positions and bounding box
+         if (this.position.x != x || this.position.y != y || this.position.z != z) {
++            kr.maeshil.mshl.tracker.TrackerScout.stateChanged(); // MSHL - Parallel entity tracking
+             this.position = new Vec3(x, y, z);
+             int floor = Mth.floor(x);
+             int floor1 = Mth.floor(y);
