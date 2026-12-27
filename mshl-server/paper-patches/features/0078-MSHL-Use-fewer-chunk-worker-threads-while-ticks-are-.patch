@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 06:52:28 +0000
+Subject: [PATCH] MSHL: Use fewer chunk worker threads while ticks are slow
+
+
+diff --git a/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java b/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java
+index d7e147794c0ca8d754c7d632cbf801975934476d..b82e6e0626df41ec35891123d9b06c20228647bc 100644
+--- a/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java
+@@ -43,6 +43,12 @@ public final class MoonriseCommon {
+         // MSHL start - Use more chunk worker threads by default
+         // Same setting Paper exposes as chunk-system.worker-threads; Paper defaults to about a quarter of the cores, MSHL to half.
+         int defaultWorkerThreads = Math.max(1, OSNuma.getNativeInstance().getTotalCores() / 2);
++        // MSHL start - Use fewer chunk worker threads while ticks are slow
++        final String property = PlatformHooks.get().getBrand() + ".WorkerThreadCount";
++        final boolean automatic = configWorkerThreads <= 0 && Integer.getInteger(property) == null;
++        idleWorkerThreads = automatic ? defaultWorkerThreads : 0;
++        busyWorkerThreads = automatic ? (defaultWorkerThreads <= 3 ? 1 : defaultWorkerThreads == 4 ? 2 : defaultWorkerThreads / 2) : 0; // Paper's default
++        // MSHL end - Use fewer chunk worker threads while ticks are slow
+         // MSHL end - Use more chunk worker threads by default
+         defaultWorkerThreads = Integer.getInteger(PlatformHooks.get().getBrand() + ".WorkerThreadCount", Integer.valueOf(defaultWorkerThreads));
+ 
+@@ -65,6 +71,27 @@ public final class MoonriseCommon {
+         LOGGER.info(PlatformHooks.get().getBrand() + " is using " + workerThreads + " worker threads, " + ioThreads + " I/O threads");
+     }
+ 
++    // MSHL start - Use fewer chunk worker threads while ticks are slow
++    // More workers finish chunks sooner, but they take cores and memory bandwidth from the main thread and make single ticks slower.
++    // An idle server keeps all of them, a busy one goes back to the number Paper uses. Removed threads finish their task first.
++    private static final long BUSY_TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(15L);
++    private static final long IDLE_TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(8L);
++    private static int idleWorkerThreads; // both 0 if the owner chose a number
++    private static int busyWorkerThreads;
++
++    public static void balanceWorkerThreads(final long averageTickNanos) {
++        if (idleWorkerThreads == busyWorkerThreads) {
++            return;
++        }
++        final int target = averageTickNanos > BUSY_TICK_NANOS ? busyWorkerThreads : averageTickNanos < IDLE_TICK_NANOS ? idleWorkerThreads : chunkSystemWorkerThreads;
++        if (target != chunkSystemWorkerThreads) {
++            chunkSystemWorkerThreads = target;
++            WORKER_POOL.adjustThreadCount(target);
++            LOGGER.debug("Using {} chunk worker threads, average tick {} ms", target, averageTickNanos / 1.0E6);
++        }
++    }
++    // MSHL end - Use fewer chunk worker threads while ticks are slow
++
+     public static final long IO_QUEUE_HOLD_TIME = (long)(25.0e6); // 25ms
+     public static final BalancedPrioritisedThreadPool IO_POOL = new BalancedPrioritisedThreadPool(
+         IO_QUEUE_HOLD_TIME,
