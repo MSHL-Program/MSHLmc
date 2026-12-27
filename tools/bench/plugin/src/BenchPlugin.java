@@ -74,6 +74,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
             }
             case "stop" -> { stop(world, args[1]); getLogger().info("SPAWNS " + args[1] + " total=" + spawns.values().stream().mapToInt(Integer::intValue).sum() + " " + spawns); }
             case "chaos" -> new Chaos(this, world).start();
+            case "soak" -> new Chaos(this, world).soak();
             case "check" -> Chaos.check(this);
             default -> { return false; }
         }
@@ -127,7 +128,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         for (int i = 0; i < players.size(); i++) {
             double angle = Math.PI * 2 * i / players.size();
             Location to = switch (name) {
-                case "roam", "farms" -> new Location(world, (i % 5 - 2) * SPACING, name.equals("roam") ? 160 : 206, (i / 5 - 1.5) * SPACING);
+                case "roam", "farms", "factory" -> new Location(world, (i % 5 - 2) * SPACING, name.equals("roam") ? 160 : 206, (i / 5 - 1.5) * SPACING);
                 case "farm" -> new Location(world, Math.cos(angle) * 10, 206, Math.sin(angle) * 10);
                 default -> new Location(world, Math.cos(angle) * 3000, 160, Math.sin(angle) * 3000);
             };
@@ -137,6 +138,8 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         // 도착한 곳의 청크가 준비된 뒤에 농장을 만듭니다.
         Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> {
             if (name.equals("farm")) buildFarm(world, 0, 0, 24, 1000);
+            if (name.equals("factory"))
+                for (int i = 0; i < 20; i++) buildFactory(world, (i % 5 - 2) * SPACING, (int) ((i / 5 - 1.5) * SPACING));
             if (name.equals("farms"))
                 for (int i = 0; i < 20; i++) buildFarm(world, (i % 5 - 2) * SPACING, (int) ((i / 5 - 1.5) * SPACING), 7, 50);
         }, 60L);
@@ -161,7 +164,94 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    private final List<org.bukkit.block.Block> pistons = new ArrayList<>(), outputs = new ArrayList<>();
+
+    /** 자동화 공장입니다. 서로 이어진 호퍼 고리 48칸, 상자를 비우는 호퍼 12칸, 4틱마다 움직이는 피스톤 20개, 바닥에 쌓인 아이템 60묶음을 만듭니다. */
+    private void buildFactory(World world, int cx, int cz) {
+        for (int x = -13; x <= 13; x++) for (int z = -13; z <= 13; z++) world.getBlockAt(cx + x, 200, cz + z).setType(Material.SMOOTH_STONE, false);
+        // 호퍼 고리
+        int side = 12;
+        for (int i = 0; i < side * 4; i++) {
+            int edge = i / side, k = i % side;
+            int x = switch (edge) { case 0 -> k; case 1 -> side; case 2 -> side - k; default -> 0; } - 6;
+            int z = switch (edge) { case 0 -> 0; case 1 -> k; case 2 -> side; default -> side - k; } - 6;
+            var hopper = (org.bukkit.block.data.type.Hopper) Material.HOPPER.createBlockData();
+            hopper.setFacing(new org.bukkit.block.BlockFace[] {org.bukkit.block.BlockFace.EAST, org.bukkit.block.BlockFace.SOUTH, org.bukkit.block.BlockFace.WEST, org.bukkit.block.BlockFace.NORTH}[edge]);
+            var block = world.getBlockAt(cx + x, 201, cz + z);
+            block.setBlockData(hopper, false);
+            ((org.bukkit.block.Hopper) block.getState()).getInventory().setItem(0, new org.bukkit.inventory.ItemStack(Material.SUGAR_CANE, 20));
+        }
+        // 상자에서 상자로 옮기는 호퍼
+        for (int i = 0; i < 12; i++) {
+            var output = world.getBlockAt(cx - 12 + i * 2, 201, cz + 10);
+            output.setType(Material.BARREL, false);
+            outputs.add(output);
+            var hopper = world.getBlockAt(cx - 12 + i * 2, 202, cz + 10);
+            hopper.setType(Material.HOPPER, false);
+            var barrel = world.getBlockAt(cx - 12 + i * 2, 203, cz + 10);
+            barrel.setType(Material.BARREL, false);
+            for (int slot = 0; slot < 27; slot++) ((org.bukkit.block.Barrel) barrel.getState()).getInventory().setItem(slot, new org.bukkit.inventory.ItemStack(Material.PUMPKIN, 64));
+        }
+        // 마주 보는 관측기 두 개가 만드는 회로와 피스톤
+        for (int x = 2; x <= 11; x++) {
+            world.getBlockAt(cx + x - 6, 201, cz).setType(Material.STONE, false);
+            for (int z = -1; z <= 1; z += 2) {
+                var piston = (org.bukkit.block.data.type.Piston) Material.PISTON.createBlockData();
+                piston.setFacing(org.bukkit.block.BlockFace.UP);
+                var block = world.getBlockAt(cx + x - 6, 201, cz + z);
+                block.setBlockData(piston, false);
+                pistons.add(block);
+            }
+        }
+        for (int x = 2; x <= 11; x++) world.getBlockAt(cx + x - 6, 202, cz).setType(Material.REDSTONE_WIRE, true);
+        for (int x = 0; x <= 1; x++) {
+            world.getBlockAt(cx + x - 6, 201, cz).setType(Material.STONE, false);
+            var observer = (org.bukkit.block.data.type.Observer) Material.OBSERVER.createBlockData();
+            observer.setFacing(x == 0 ? org.bukkit.block.BlockFace.EAST : org.bukkit.block.BlockFace.WEST);
+            world.getBlockAt(cx + x - 6, 202, cz).setBlockData(observer, true);
+        }
+        // 바닥에 쌓인 아이템. 종류가 달라 합쳐지지 않습니다.
+        List<Material> items = Arrays.stream(Material.values()).filter(m -> m.isItem() && !m.isLegacy() && !m.isAir()).limit(60).toList();
+        for (int i = 0; i < 60; i++) {
+            Item item = world.dropItem(new Location(world, cx - 4 + i % 10 * 0.8, 201.2, cz - 11 + i / 10 * 0.6), new org.bukkit.inventory.ItemStack(items.get(i), 16));
+            item.setVelocity(new org.bukkit.util.Vector());
+            item.setUnlimitedLifetime(true);
+        }
+    }
+
+    private int outputItems() {
+        int sum = 0;
+        for (var block : outputs)
+            if (block.getState(false) instanceof org.bukkit.block.Barrel barrel)
+                for (var item : barrel.getInventory().getContents()) if (item != null) sum += item.getAmount();
+        return sum;
+    }
+
+    /** 공장이 실제로 돌고 있는지 12틱 동안 확인합니다. */
+    private void checkFactory() {
+        int[] moved = new int[pistons.size()];
+        boolean[] last = new boolean[pistons.size()];
+        int before = outputItems();
+        Bukkit.getScheduler().runTaskTimer(this, new java.util.function.Consumer<>() {
+            int tick;
+            @Override public void accept(org.bukkit.scheduler.BukkitTask task) {
+                for (int i = 0; i < moved.length; i++) {
+                    boolean out = pistons.get(i).getBlockData() instanceof org.bukkit.block.data.type.Piston p && p.isExtended();
+                    if (tick > 0 && out != last[i]) moved[i]++;
+                    last[i] = out;
+                }
+                if (++tick > 12) {
+                    task.cancel();
+                    getLogger().info("FACTORY pistons=" + Arrays.stream(moved).filter(n -> n > 0).count() + "/" + moved.length + " moves=" + Arrays.stream(moved).sum()
+                        + " hoppers=" + outputs.size() + " hopperItems=" + (outputItems() - before)
+                        + " items=" + Bukkit.getWorlds().getFirst().getEntitiesByClass(Item.class).size());
+                }
+            }
+        }, 1, 1);
+    }
+
     private void stop(World world, String name) {
+        if (name.equals("factory")) checkFactory();
         recording = false;
         double seconds = (System.nanoTime() - wallStart) / 1e9;
         double cores = (os.getProcessCpuTime() - cpuStart) / 1e9 / seconds;

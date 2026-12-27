@@ -30,7 +30,10 @@ final class Chaos {
         this.world = world;
     }
 
-    void start() {
+    private final List<Listener> listeners = new ArrayList<>();
+    private int cap = 1800, minutes;
+
+    private void listen() {
         List<Class<? extends Event>> types = List.of(EntityDamageEvent.class, EntityDeathEvent.class, EntityTargetEvent.class, CreatureSpawnEvent.class,
             EntityChangeBlockEvent.class, EntityExplodeEvent.class, EntityTeleportEvent.class, EntityCombustEvent.class, EntityShootBowEvent.class,
             ProjectileLaunchEvent.class, EntityBreedEvent.class, EntityPickupItemEvent.class, EntityInteractEvent.class, EntityRemoveEvent.class,
@@ -38,15 +41,69 @@ final class Chaos {
             com.destroystokyo.paper.event.entity.EntityPathfindEvent.class, com.destroystokyo.paper.event.entity.EntityJumpEvent.class,
             com.destroystokyo.paper.event.entity.CreeperIgniteEvent.class, org.bukkit.event.world.GenericGameEvent.class, org.bukkit.event.block.BlockPhysicsEvent.class);
         for (Class<? extends Event> type : types) {
-            Bukkit.getPluginManager().registerEvent(type, new Listener() {}, EventPriority.NORMAL, (listener, event) -> on(event), plugin);
+            Listener listener = new Listener() {};
+            listeners.add(listener);
+            Bukkit.getPluginManager().registerEvent(type, listener, EventPriority.NORMAL, (ignored, event) -> on(event), plugin);
         }
-        for (Player player : world.getPlayers()) {
+    }
+
+    /** 오래 켜 두는 시험입니다. 봇을 세 월드에 나누고, 2분마다 이벤트를 듣거나 듣지 않으며, 1분마다 상태를 기록합니다. */
+    void soak() {
+        List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
+        players.sort(Comparator.comparing(Player::getName));
+        List<World> worlds = Bukkit.getWorlds();
+        for (int i = 8; i < players.size(); i++) {
+            World to = worlds.get(i < 14 ? 1 : 2);
+            double x = i < 14 ? (i % 3 - 1) * 112 : (i % 3 - 1) * 56, z = i < 14 ? (i / 3 - 3) * 112 : (i / 3 - 5) * 56;
+            players.get(i).teleport(new Location(to, x, i < 14 ? 131 : Math.max(to.getHighestBlockYAt((int) x, (int) z), 60) + 5, z));
+        }
+        cap = 450;
+        Bukkit.getPluginManager().registerEvent(org.bukkit.event.entity.PlayerDeathEvent.class, new Listener() {}, EventPriority.NORMAL, (ignored, event) -> {
+            if (!(event instanceof org.bukkit.event.entity.PlayerDeathEvent death)) return; // EntityDeathEvent와 같은 목록을 씁니다.
+            Player player = death.getEntity();
+            Location at = player.getLocation();
+            at.setY(Math.max(at.getY(), 131));
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                player.spigot().respawn();
+                player.teleport(at);
+                player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, PotionEffect.INFINITE_DURATION, 4));
+            }, 5);
+        }, plugin);
+        start();
+        Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            minutes++;
+            check(plugin);
+            System.gc();
+            Runtime runtime = Runtime.getRuntime();
+            plugin.getLogger().info("SOAK minute=" + minutes + " tick=" + Bukkit.getCurrentTick() + " heapMB=" + (runtime.totalMemory() - runtime.freeMemory() >> 20)
+                + " threads=" + Thread.activeCount() + " mobs=" + worlds.stream().map(w -> w.getLivingEntities().size()).toList()
+                + " players=" + worlds.stream().map(w -> w.getPlayers().size()).toList() + " listening=" + !listeners.isEmpty() + " events=" + events.values().stream().mapToInt(Integer::intValue).sum());
+            // 쌓이는 엔티티의 종류와 가장 오래된 아이템의 나이(틱)를 기록합니다.
+            Map<EntityType, Integer> types = new TreeMap<>();
+            int oldest = 0;
+            for (World each : worlds) for (Entity entity : each.getEntities()) {
+                if (!(entity instanceof LivingEntity)) types.merge(entity.getType(), 1, Integer::sum);
+                if (entity instanceof Item) oldest = Math.max(oldest, entity.getTicksLived());
+            }
+            plugin.getLogger().info("SOAK TYPES " + types + " oldestItem=" + oldest);
+            worlds.getFirst().setTime(minutes % 4 < 2 ? 18000 : 6000);
+            if (minutes % 2 == 0) {
+                if (listeners.isEmpty()) listen();
+                else { listeners.forEach(HandlerList::unregisterAll); listeners.clear(); }
+            }
+        }, 1200, 1200);
+    }
+
+    void start() {
+        listen();
+        for (Player player : Bukkit.getOnlinePlayers()) {
             player.setGameMode(GameMode.SURVIVAL);
             player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, PotionEffect.INFINITE_DURATION, 4));
         }
         Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            for (Player player : world.getPlayers()) {
-                for (int i = 0; i < 4 && world.getLivingEntities().size() < 1800; i++) {
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                World world = player.getWorld();
+                for (int i = 0; i < 4 && world.getLivingEntities().size() < cap; i++) {
                     Location at = player.getLocation().add(random.nextInt(24) - 12, 2, random.nextInt(24) - 12);
                     Entity entity = world.spawnEntity(at, MOBS[random.nextInt(MOBS.length)]);
                     if (entity instanceof Animals animal && random.nextBoolean()) {
@@ -69,7 +126,8 @@ final class Chaos {
         if (inside || event instanceof org.bukkit.event.block.BlockPhysicsEvent || random.nextInt(60) != 0) return;
         inside = true; // 플러그인이 이벤트 안에서 먼 곳을 바꾸는 경우를 흉내 냅니다.
         try {
-            List<LivingEntity> all = world.getLivingEntities();
+            List<LivingEntity> all = Bukkit.getWorlds().get(random.nextInt(3)).getLivingEntities();
+            if (all.isEmpty()) all = world.getLivingEntities();
             LivingEntity far = all.get(random.nextInt(all.size()));
             LivingEntity other = all.get(random.nextInt(all.size()));
             if (far instanceof Player || !far.isValid()) return;
