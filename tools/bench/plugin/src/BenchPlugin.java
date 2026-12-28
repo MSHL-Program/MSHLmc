@@ -78,6 +78,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
             }
             case "crowd" -> crowd(world);
             case "fight" -> fight(world);
+            case "fly" -> fly(world);
             case "scene" -> scene(world, args[1]);
             case "start" -> {
                 count = 0; loaded.set(0); generated.set(0);
@@ -112,6 +113,15 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         for (int x = 0; x < size; x++) for (int z = 0; z < size; z++) all.add(world.getChunkAtAsync(startX + x, z));
         java.util.concurrent.CompletableFuture.allOf(all.toArray(java.util.concurrent.CompletableFuture[]::new))
             .thenRun(() -> stop(world, name));
+    }
+
+    /** 미리 만든 지역의 높은 곳에 봇을 흩어 놓습니다. 봇은 x축을 따라 초당 20블록으로 오갑니다(crowd.js의 fly). */
+    private void fly(World world) {
+        List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
+        players.sort(Comparator.comparing(Player::getName));
+        for (int i = 0; i < players.size(); i++)
+            players.get(i).teleportAsync(new Location(world, -290 + 580.0 * (i * 7 % players.size()) / players.size(), 170, -240 + 480.0 * i / players.size()));
+        getLogger().info("CROWD fly players=" + players.size());
     }
 
     /** 접속한 모든 봇을 미리 만든 지역에 고르게 놓습니다. 봇이 도는 원에서 가장 높은 땅보다 조금 위에 둡니다. */
@@ -331,8 +341,8 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         Arrays.sort(t);
         double avg = Arrays.stream(t).average().orElse(0);
         getLogger().info(String.format(Locale.ROOT,
-            "RESULT {\"scene\":\"%s\",\"seconds\":%.1f,\"tps\":%.2f,\"mspt_avg\":%.2f,\"mspt_p50\":%.2f,\"mspt_p95\":%.2f,\"mspt_p99\":%.2f,\"mspt_max\":%.2f,\"chunks_loaded\":%d,\"chunks_generated\":%d,\"cpu_cores\":%.2f,\"entities\":%d,\"players\":%d}",
-            name, seconds, count / seconds, avg, at(t, .5), at(t, .95), at(t, .99), at(t, 1), loaded.get(), generated.get(), cores,
+            "RESULT {\"scene\":\"%s\",\"seconds\":%.1f,\"tps\":%.2f,\"mspt_avg\":%.2f,\"mspt_p50\":%.2f,\"mspt_p95\":%.2f,\"mspt_p99\":%.2f,\"mspt_max\":%.2f,\"over50\":%d,\"chunks_loaded\":%d,\"chunks_generated\":%d,\"cpu_cores\":%.2f,\"entities\":%d,\"players\":%d}",
+            name, seconds, count / seconds, avg, at(t, .5), at(t, .95), at(t, .99), at(t, 1), Arrays.stream(t).filter(v -> v > 50).count(), loaded.get(), generated.get(), cores,
             world.getEntityCount(), Bukkit.getOnlinePlayers().size()));
     }
 

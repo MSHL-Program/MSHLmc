@@ -7,7 +7,7 @@ const ids = (state, dir) => Object.fromEntries(Object.entries(data.protocol[stat
 const S2C = { login: ids('login', 'toClient'), configuration: ids('configuration', 'toClient'), play: ids('play', 'toClient') }
 const C2S = { login: ids('login', 'toServer'), configuration: ids('configuration', 'toServer'), play: ids('play', 'toServer') }
 const bots = []
-let moving = false; let fighting = false; let bytes = 0; let packets = 0
+let moving = false; let fighting = false; let flying = false; let bytes = 0; let packets = 0
 
 const varint = n => { const o = []; n >>>= 0; do { let b = n & 127; n >>>= 7; if (n) b |= 128; o.push(b) } while (n); return Buffer.from(o) }
 const str = s => { const b = Buffer.from(s); return Buffer.concat([varint(b.length), b]) }
@@ -98,7 +98,10 @@ class Bot {
   move () { // 초당 5.6블록으로 원을 그립니다. 반지름은 20이고, 싸울 때는 3입니다.
     if (!this.home || this.state !== 'play') return
     const r = fighting ? 3 : 20; const a = ++this.t * 0.28 / r; const o = Buffer.alloc(25)
-    this.at = [this.home[0] + Math.cos(a) * r - r, this.home[1], this.home[2] + Math.sin(a) * r]
+    if (flying) { // -300과 300 사이를 한 틱에 1블록씩 오갑니다.
+      const x = (((this.home[0] + 300 + this.t) % 1200) + 1200) % 1200
+      this.at = [x < 600 ? x - 300 : 900 - x, this.home[1], this.home[2]]
+    } else this.at = [this.home[0] + Math.cos(a) * r - r, this.home[1], this.home[2] + Math.sin(a) * r]
     this.at.forEach((v, k) => o.writeDoubleBE(v, k * 8))
     this.send('position', o)
     if (fighting && this.t % 13 === this.i % 13) this.attack()
@@ -135,7 +138,8 @@ require('readline').createInterface({ input: process.stdin }).on('line', l => {
   if (c === 'join') { const from = bots.length; for (let i = from; i < Number(n); i++) setTimeout(() => bots.push(new Bot(i)), (i - from) * 100) }
   if (c === 'move') moving = true
   if (c === 'fight') moving = fighting = true
-  if (c === 'stop') moving = false
+  if (c === 'fly') moving = flying = true
+  if (c === 'stop') moving = fighting = flying = false
   if (c === 'check') check()
   if (c === 'stat') { console.log(`STAT ${n} online=${bots.filter(b => b.home).length} packets=${packets} MB=${(bytes / 1e6).toFixed(1)} corrections=${corrections} attacks=${attacks}`); bytes = packets = corrections = attacks = 0 }
   if (c === 'quit') process.exit(0)

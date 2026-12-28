@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:32:02 +0000
+Subject: [PATCH] MSHL: Use more chunk worker threads while the server is idle
+
+
+diff --git a/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java b/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java
+index b82e6e0626df41ec35891123d9b06c20228647bc..49b86a245c8cf46c7e724da604059180faf88eb1 100644
+--- a/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java
+@@ -41,13 +41,17 @@ public final class MoonriseCommon {
+ 
+     public static void adjustWorkerThreads(final int configWorkerThreads, final int configIoThreads) {
+         // MSHL start - Use more chunk worker threads by default
+-        // Same setting Paper exposes as chunk-system.worker-threads; Paper defaults to about a quarter of the cores, MSHL to half.
+-        int defaultWorkerThreads = Math.max(1, OSNuma.getNativeInstance().getTotalCores() / 2);
++        // Same setting Paper exposes as chunk-system.worker-threads; Paper defaults to about a quarter of the cores, MSHL to three quarters.
++        // OSNuma counts every core of the machine, also those a container or taskset does not let us use.
++        final int cores = Math.min(OSNuma.getNativeInstance().getTotalCores(), Runtime.getRuntime().availableProcessors());
++        final int halfOfCores = Math.max(1, cores / 2);
++        int defaultWorkerThreads = Math.max(1, cores * 3 / 4);
+         // MSHL start - Use fewer chunk worker threads while ticks are slow
+         final String property = PlatformHooks.get().getBrand() + ".WorkerThreadCount";
+         final boolean automatic = configWorkerThreads <= 0 && Integer.getInteger(property) == null;
+         idleWorkerThreads = automatic ? defaultWorkerThreads : 0;
+-        busyWorkerThreads = automatic ? (defaultWorkerThreads <= 3 ? 1 : defaultWorkerThreads == 4 ? 2 : defaultWorkerThreads / 2) : 0; // Paper's default
++        normalWorkerThreads = automatic ? halfOfCores : 0;
++        busyWorkerThreads = automatic ? (halfOfCores <= 3 ? 1 : halfOfCores == 4 ? 2 : halfOfCores / 2) : 0; // Paper's default
+         // MSHL end - Use fewer chunk worker threads while ticks are slow
+         // MSHL end - Use more chunk worker threads by default
+         defaultWorkerThreads = Integer.getInteger(PlatformHooks.get().getBrand() + ".WorkerThreadCount", Integer.valueOf(defaultWorkerThreads));
+@@ -74,16 +78,28 @@ public final class MoonriseCommon {
+     // MSHL start - Use fewer chunk worker threads while ticks are slow
+     // More workers finish chunks sooner, but they take cores and memory bandwidth from the main thread and make single ticks slower.
+     // An idle server keeps all of them, a busy one goes back to the number Paper uses. Removed threads finish their task first.
++    // The gaps between the limits keep the number from changing back and forth.
+     private static final long BUSY_TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(15L);
+-    private static final long IDLE_TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(8L);
+-    private static int idleWorkerThreads; // both 0 if the owner chose a number
++    private static final long NORMAL_TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(8L);
++    private static final long IDLE_TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(5L);
++    private static int idleWorkerThreads; // all 0 if the owner chose a number
++    private static int normalWorkerThreads;
+     private static int busyWorkerThreads;
+ 
+     public static void balanceWorkerThreads(final long averageTickNanos) {
+         if (idleWorkerThreads == busyWorkerThreads) {
+             return;
+         }
+-        final int target = averageTickNanos > BUSY_TICK_NANOS ? busyWorkerThreads : averageTickNanos < IDLE_TICK_NANOS ? idleWorkerThreads : chunkSystemWorkerThreads;
++        final int target;
++        if (averageTickNanos > BUSY_TICK_NANOS) {
++            target = busyWorkerThreads;
++        } else if (averageTickNanos > NORMAL_TICK_NANOS) {
++            target = Math.min(chunkSystemWorkerThreads, normalWorkerThreads);
++        } else if (averageTickNanos > IDLE_TICK_NANOS) {
++            target = Math.max(chunkSystemWorkerThreads, normalWorkerThreads);
++        } else {
++            target = idleWorkerThreads;
++        }
+         if (target != chunkSystemWorkerThreads) {
+             chunkSystemWorkerThreads = target;
+             WORKER_POOL.adjustThreadCount(target);

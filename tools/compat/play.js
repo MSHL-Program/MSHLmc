@@ -55,8 +55,9 @@ async function first () {
   await check('WorldEdit', '복사해서 붙이기(//copy, //paste)', async () => {
     await ask(admin, `/minecraft:tp Admin ${X} ${Y + 1} ${Z}`, /Teleported/); await sleep(500)
     await ask(admin, '//copy', /copied/i)
+    admin.physicsEnabled = false // 붙이기 전에 봇이 떨어지면 한 칸 아래에 붙습니다. Paper에서도 같습니다.
     await ask(admin, `/minecraft:tp Admin ${X} ${Y + 21} ${Z}`, /Teleported/)
-    const r = await ask(admin, '//paste', /pasted/i); if (r !== true) return r
+    const r = await ask(admin, '//paste', /pasted/i); admin.physicsEnabled = true; if (r !== true) return r
     const p = await server(admin, at(5, 20, 5), 'STONE'); await ask(admin, '//undo', /Undid/i); return p
   })
   for (const b of ['Admin', 'User']) await ask(admin, `/minecraft:tp ${b} ${X} ${Y + 1} ${Z}`, /Teleported/)
@@ -133,11 +134,12 @@ async function first () {
     await user.equip(user.inventory.items().find(i => i.name === 'dirt'), 'hand')
     await Promise.race([user.placeBlock(user.blockAt(at(7, 0, 1)), new Vec3(0, 1, 0)).catch(() => {}), sleep(3000)])
     r = await server(admin, at(7, 1, 1), 'DIRT'); if (r !== true) return 'place ' + r
-    await sleep(4000)
-    return ask(admin, `/co lookup u:User t:1h a:block`, /User.*(broke|placed)|(broke|placed)/i, 9000)
+    // 기록은 조금 늦게 저장됩니다. 놓은 기록까지 저장된 뒤에 다음 시험에서 되돌립니다.
+    for (let i = 0; i < 8; i++) { await sleep(2000); r = await ask(admin, '/co lookup u:User t:1h a:block', /placed dirt/i, 2000); if (r === true) break }
+    return r
   })
   await check('CoreProtect', '되돌리기(/co rollback)', async () => {
-    await ask(admin, `/minecraft:tp Admin ${X + 4} ${Y + 1} ${Z}`, /Teleported/); await sleep(500)
+    await ask(admin, `/minecraft:tp Admin ${X + 4} ${Y + 1} ${Z}`, /Teleported/); await sleep(1500)
     const r = await ask(admin, '/co rollback u:User t:1h r:20', /Rollback completed/i, 15000); if (r !== true) return r
     await sleep(500); const a = await server(admin, at(6, 0, 0), 'STONE'); return a === true ? server(admin, at(7, 1, 1), 'AIR') : a
   })

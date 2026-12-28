@@ -41,7 +41,7 @@ if [ "${SCENES:-}" = gen ]; then # 봇 없이 새 청크 900개를 만드는 시
 fi
 # CMDS에 서버 명령을 ;로 나눠 적으면 측정 전에 실행합니다. 예: CMDS="time set night;weather clear"
 IFS=';' read -ra EXTRA <<<"${CMDS:-}"; for c in "${EXTRA[@]}"; do echo "$c" >&3; done
-if [ "${SCENES:-}" = crowd ]; then # 인원을 늘려 가며 잽니다. STAGES로 인원을 바꿉니다. CROWD=fight면 한곳에 모여 싸우고, CROWD="crowd fight"면 이동과 싸움을 이어서 잽니다. JFR=이름을 주면 이름-장면.jfr로 기록합니다.
+if [ "${SCENES:-}" = crowd ]; then # 인원을 늘려 가며 잽니다. STAGES로 인원을 바꿉니다. CROWD=fight면 한곳에 모여 싸우고, CROWD="crowd fight"면 이동과 싸움을 이어서 잽니다. fly는 미리 만든 지역을 빠르게 날아다닙니다. JFR=이름을 주면 이름-장면.jfr로 기록합니다.
   echo 'gamerule spawn_radius 0' >&3
   for r in ${RULES:-}; do echo "gamerule ${r/=/ }" >&3; done # 예: RULES="locator_bar=false"
   taskset -c "${BOT_CPUS:-3}" node "$HERE/crowd.js" "$PORT" <bin >bots.log 2>&1 & BP=$!
@@ -49,7 +49,7 @@ if [ "${SCENES:-}" = crowd ]; then # 인원을 늘려 가며 잽니다. STAGES�
     echo "join $n" >&4
     for _ in $(seq 120); do [ "$(grep -c JOINED bots.log)" -ge "$n" ] && break; sleep 1; done
     for c in ${CROWD:-crowd}; do
-      echo stop >&4; sleep 1; echo "bench $c" >&3; sleep 4; [ "$c" = fight ] && echo fight >&4 || echo move >&4; sleep $((WARM + n / 5))
+      echo stop >&4; sleep 1; echo "bench $c" >&3; sleep 4; case $c in fight|fly) echo $c >&4;; *) echo move >&4;; esac; sleep $((WARM + n / 5))
       [ -n "${TOGGLE:-}" ] && echo "bench toggle $TOGGLE" >&3 # 측정하는 동안 이 설정을 번갈아 껐다 켭니다(설정 클래스 이름)
       echo 'stat warm' >&4; echo 'bench start' >&3; [ -n "${JFR:-}" ] && jcmd $SP JFR.start name=$c settings=profile filename="$JFR-$c.jfr" duration=${SECS}s >/dev/null; B0=$(awk '{print $14+$15}' /proc/$BP/stat); sleep "$SECS"
       B1=$(awk '{print $14+$15}' /proc/$BP/stat); echo "봇 CPU $c $n명: $(( (B1-B0)*100/$(getconf CLK_TCK)/SECS ))%"
