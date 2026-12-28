@@ -25,7 +25,7 @@ max-players=500
 spawn-protection=0
 P
 rm -f in bin out.log bots.log; touch bots.log; mkfifo in bin; exec 3<>in 4<>bin
-taskset -c "${SERVER_CPUS:-0-2}" java -Xms${HEAP:-4G} -Xmx${HEAP:-4G} -XX:+UseG1GC ${JVM_OPTS:-} -jar server.jar nogui <in >out.log 2>&1 & SP=$!
+taskset -c "${SERVER_CPUS:-0-2}" java -Xms${HEAP:-4G} -Xmx${HEAP:-4G} ${GC:--XX:+UseG1GC} ${JVM_OPTS:-} -jar server.jar nogui <in >out.log 2>&1 & SP=$!
 wait_for() { for _ in $(seq "$3"); do grep -q "$1" "$2" && return 0; kill -0 $SP 2>/dev/null || break; sleep 1; done; echo "$NAME: '$1' 대기 실패"; return 1; }
 finish() { echo quit >&4; echo stop >&3; for _ in $(seq 60); do kill -0 $SP 2>/dev/null || return; sleep 1; done; kill $SP; }
 wait_for 'Done (' out.log 180 || { finish; exit 1; }
@@ -69,5 +69,6 @@ for scene in ${SCENES:-roam farm explore}; do
 done
 finish; kill $BP 2>/dev/null
 grep -o 'RESULT .*' out.log | sed "s/RESULT {/{\"server\":\"$NAME\",/"
+grep -ao 'PAUSES .*' out.log
 grep -E 'CHUNKS|KICK|ERROR|END' bots.log | grep -v 'END.*socketClosed' | sort | uniq -c | head
 grep -cE 'ERROR|Exception' out.log | sed 's/^/서버 오류 줄 수: /'

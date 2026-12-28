@@ -47,9 +47,16 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
     }
 
+    private final Pauses pauses = new Pauses();
+
+    @EventHandler
+    public void onTickStart(com.destroystokyo.paper.event.server.ServerTickStartEvent event) {
+        pauses.start();
+    }
+
     @EventHandler
     public void onTick(ServerTickEndEvent event) {
-        if (recording && count < ticks.length) ticks[count++] = event.getTickDuration();
+        if (recording && count < ticks.length) { pauses.tick(count, event.getTickDuration()); ticks[count++] = event.getTickDuration(); }
         if (recording && toggled != null && count % BLOCK == 0) toggle();
     }
 
@@ -337,6 +344,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         double seconds = (System.nanoTime() - wallStart) / 1e9;
         double cores = (os.getProcessCpuTime() - cpuStart) / 1e9 / seconds;
         if (toggled != null) compareToggled(name);
+        getLogger().info("PAUSES " + name + " " + pauses.report(count));
         double[] t = Arrays.copyOf(ticks, count);
         Arrays.sort(t);
         double avg = Arrays.stream(t).average().orElse(0);

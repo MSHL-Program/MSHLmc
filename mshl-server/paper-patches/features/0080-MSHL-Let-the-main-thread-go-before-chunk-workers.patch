@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 13:33:49 +0000
+Subject: [PATCH] MSHL: Let the main thread go before chunk workers
+
+
+diff --git a/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java b/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java
+index 49b86a245c8cf46c7e724da604059180faf88eb1..0eb9a35a7d7f6d86e0d73fa8bb2a185d7d03f609 100644
+--- a/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/util/MoonriseCommon.java
+@@ -69,7 +69,7 @@ public final class MoonriseCommon {
+         chunkSystemWorkerThreads = workerThreads;
+         // Gale end - metrics - chunk system IO threads
+ 
+-        WORKER_POOL.adjustThreadCount(workerThreads);
++        kr.maeshil.mshl.thread.LowPriority.startThreads(() -> WORKER_POOL.adjustThreadCount(chunkSystemWorkerThreads)); // MSHL - Let the main thread go before chunk workers
+         IO_POOL.adjustThreadCount(ioThreads);
+ 
+         LOGGER.info(PlatformHooks.get().getBrand() + " is using " + workerThreads + " worker threads, " + ioThreads + " I/O threads");
+@@ -102,7 +102,7 @@ public final class MoonriseCommon {
+         }
+         if (target != chunkSystemWorkerThreads) {
+             chunkSystemWorkerThreads = target;
+-            WORKER_POOL.adjustThreadCount(target);
++            kr.maeshil.mshl.thread.LowPriority.startThreads(() -> WORKER_POOL.adjustThreadCount(target)); // MSHL - Let the main thread go before chunk workers
+             LOGGER.debug("Using {} chunk worker threads, average tick {} ms", target, averageTickNanos / 1.0E6);
+         }
+     }
