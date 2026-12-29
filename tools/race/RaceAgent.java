@@ -43,7 +43,7 @@ public class RaceAgent {
     static class T implements ClassFileTransformer {
         @Override public byte[] transform(ClassLoader loader, String name, Class<?> type, ProtectionDomain pd, byte[] bytes) {
             if (name == null) return null;
-            boolean engine = name.startsWith("kr/maeshil/mshl/region/RegionTicker") || name.startsWith("kr/maeshil/mshl/spawn/SpawnScout");
+            boolean engine = name.startsWith("kr/maeshil/mshl/region/RegionTicker") || name.startsWith("kr/maeshil/mshl/thread/ReadOnlyWorkers");
             boolean ok = engine || JAVA.contains(name);
             if (!ok) for (String p : PREFIX) if (name.startsWith(p)) { ok = true; break; }
             if (!ok) return null;
@@ -60,13 +60,16 @@ public class RaceAgent {
                 reader.accept(new ClassVisitor(ASM9, writer) {
                     @Override public MethodVisitor visitMethod(int access, String m, String d, String s, String[] e) {
                         MethodVisitor mv = super.visitMethod(access, m, d, s, e);
+                        final boolean region = name.equals("kr/maeshil/mshl/region/RegionTicker$Round") && m.equals("tick");
                         if (engine) return new MethodVisitor(ASM9, mv) {
+                            @Override public void visitCode() { super.visitCode(); if (region) visitMethodInsn(INVOKESTATIC, R, "startRegion", "()V", false); }
+                            @Override public void visitInsn(int op) { if (region && op == RETURN) visitMethodInsn(INVOKESTATIC, R, "endRegion", "()V", false); super.visitInsn(op); }
                             @Override public void visitFieldInsn(int op, String owner, String f, String fd) {
-                                if (op == PUTSTATIC && (f.equals("sharingMain") || f.equals("scoutingMain"))) { visitInsn(DUP); visitMethodInsn(INVOKESTATIC, R, "sharing", "(Ljava/lang/Thread;)V", false); }
+                                if (op == PUTSTATIC && (f.equals("sharingMain") || f.equals("readingMain"))) { visitInsn(DUP); visitMethodInsn(INVOKESTATIC, R, "sharing", "(Ljava/lang/Thread;)V", false); }
                                 super.visitFieldInsn(op, owner, f, fd);
                             }
                         };
-                        if (m.equals("<clinit>") || m.equals("<init>")) return mv;
+                        if (m.equals("<clinit>") || m.equals("<init>") || m.equals("setSeed") && name.endsWith("/ThreadUnsafeRandom")) return mv; // called by the constructor
                         String where = name + "." + m + ((access & ACC_SYNCHRONIZED) != 0 ? "[sync]" : "");
                         return new MethodVisitor(ASM9, mv) {
                             int line;

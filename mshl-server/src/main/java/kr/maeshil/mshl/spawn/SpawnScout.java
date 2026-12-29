@@ -1,12 +1,12 @@
 package kr.maeshil.mshl.spawn;
 
+import ca.spottedleaf.moonrise.common.list.ReferenceList;
+import ca.spottedleaf.moonrise.common.misc.NearbyPlayers;
 import com.mojang.logging.LogUtils;
+import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.LockSupport;
+import kr.maeshil.mshl.thread.ReadOnlyWorkers;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
@@ -25,23 +25,30 @@ import org.slf4j.Logger;
  * <p>
  * Workers only read, and only ever answer "this attempt does nothing". Every other attempt is run from the start by the main thread,
  * with the same random seed and the original code, so spawning, limits and plugin events stay on the main thread and in order.
+ * When a plugin changes a block from a spawn event, all answers that are left are dropped, as mobs may fit there now.
+ * Chunks without any attempt left are not visited by the main thread at all, so the worker also counts their inhabited time.
  * Anything that is not safe to read from another thread calls {@link #bailIfScouting()}, which leaves the attempt to the main thread.
  */
 @NullMarked
-public final class SpawnScout {
+public final class SpawnScout implements ReadOnlyWorkers.Job {
     /** -Dmshl.verify-spawning=true runs every attempt on the main thread as well and reports wrong predictions. */
     public static final boolean VERIFY = Boolean.getBoolean("mshl.verify-spawning");
     private static final Logger LOGGER = LogUtils.getClassLogger();
     private static final int MIN_CHUNKS = 64;
     private static final int BATCH = 8;
     private static final byte NOTHING = 1;
-    private static @Nullable ThreadPoolExecutor pool;
-    private static @Nullable Thread scoutingMain; // only its own thread needs to see the current value
+    /** What the main thread still has to do for a chunk. */
+    private static final byte FAR = 0, QUIET = 1, PENDING = 2;
     private static boolean reportedFailure;
     private static long attempts, skipped, wrong, spawned, nextReport;
 
     private final ServerLevel level;
-    private final Object[] chunks;
+    private final LevelChunk[] chunks;
+    private final boolean allNear;
+    private final byte[] states;
+    private final long timeInhabited;
+    private final boolean visitAll;
+    private final int[] limits;
     private final MobCategory[] categories;
     private final byte[] results;
     private final long seed;
@@ -49,18 +56,7 @@ public final class SpawnScout {
     private final double maxDistanceSqr;
     public final boolean hasPreSpawnListeners;
     private final ChunkGenerator generator;
-    private final AtomicInteger next = new AtomicInteger();
-    private final AtomicInteger finished = new AtomicInteger();
-    private final Thread main = Thread.currentThread();
-
-    private static final class Worker extends Thread {
-        private static final AtomicInteger ID = new AtomicInteger();
-
-        private Worker(final Runnable task) {
-            super(task, "MSHL Mob Spawning #" + ID.incrementAndGet());
-            this.setDaemon(true);
-        }
-    }
+    private boolean outdated;
 
     private static final class Bail extends RuntimeException {
         private static final Bail INSTANCE = new Bail();
@@ -71,20 +67,30 @@ public final class SpawnScout {
     }
 
     public static boolean isWorker() {
-        return Thread.currentThread() instanceof Worker;
+        return ReadOnlyWorkers.isReader();
     }
 
     public static void bailIfScouting() {
-        final Thread thread = Thread.currentThread();
-        if (thread instanceof Worker || thread == scoutingMain) {
-            throw Bail.INSTANCE;
-        }
+        if (ReadOnlyWorkers.isReading()) throw Bail.INSTANCE;
     }
 
-    private SpawnScout(final ServerLevel level, final List<LevelChunk> chunks, final List<MobCategory> categories) {
+    /** Called on every block change. The answers of the world are only kept until its mobs were spawned, so this is rare. */
+    public static void blockChanged(final ServerLevel level) {
+        final SpawnScout scout = level.getChunkSource().mshl$spawnScout;
+        if (scout != null) scout.outdated = true;
+    }
+
+    private SpawnScout(final ServerLevel level, final LevelChunk[] chunks, final boolean allNear, final List<MobCategory> categories, final long timeInhabited) {
         this.level = level;
-        this.chunks = chunks.toArray();
+        this.chunks = chunks;
+        this.allNear = allNear;
+        this.states = new byte[chunks.length];
+        this.timeInhabited = timeInhabited;
+        // These count failed attempts for each chunk, or roll again for each attempt.
+        this.visitAll = VERIFY || org.dreeam.leaf.config.modules.opt.ThrottleNaturalMobSpawning.enabled
+            || level.paperConfig().entities.spawning.spawningThrottle.failedAttemptsThreshold.enabled();
         this.categories = categories.toArray(new MobCategory[0]);
+        this.limits = categories.stream().mapToInt(category -> NaturalSpawner.mshl$limit(level, category)).toArray();
         this.results = new byte[this.chunks.length * this.categories.length];
         this.seed = level.random.nextLong();
         this.generator = level.getChunkSource().getGenerator();
@@ -105,78 +111,103 @@ public final class SpawnScout {
         this.playerZ = java.util.Arrays.copyOf(z, count);
     }
 
-    /** Returns null when the attempts should simply run as usual. */
-    public static @Nullable SpawnScout run(final ServerLevel level, final List<LevelChunk> chunks, final List<MobCategory> categories) {
-        if (!ParallelMobSpawning.enabled || categories.isEmpty() || chunks.size() < MIN_CHUNKS
-            || !level.paperConfig().entities.spawning.perPlayerMobSpawns // the other limit calculator caches while reading
-            || org.dreeam.leaf.config.modules.misc.SecureSeed.enabled) {
-            return null;
-        }
-        final SpawnScout scout = new SpawnScout(level, chunks, categories);
-        final int batches = scout.batches();
-        ThreadPoolExecutor pool = SpawnScout.pool;
-        if (pool == null) {
-            final int threads = ParallelMobSpawning.threads;
-            pool = new ThreadPoolExecutor(threads, threads, 30L, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), Worker::new);
-            pool.allowCoreThreadTimeOut(true);
-            SpawnScout.pool = pool;
-        }
-        for (int i = Math.min(pool.getMaximumPoolSize(), batches - 1); i > 0; i--) {
-            pool.execute(scout::work);
-        }
-        scoutingMain = scout.main;
-        try {
-            scout.work();
-        } finally {
-            scoutingMain = null;
-            // Never leave before the workers are done with the world.
-            for (int spins = 0; scout.finished.get() < batches; spins++) {
-                if (spins < 1000) Thread.onSpinWait(); else LockSupport.parkNanos(50_000L);
-            }
-        }
-        return scout;
+    /** False when the attempts should simply run as usual. */
+    public static boolean canRun(final ServerLevel level, final List<MobCategory> categories) {
+        return ParallelMobSpawning.enabled && !categories.isEmpty() && level.moonrise$getPlayerTickingChunks().size() >= MIN_CHUNKS
+            && level.paperConfig().entities.spawning.perPlayerMobSpawns // the other limit calculator caches while reading
+            && !org.dreeam.leaf.config.modules.misc.SecureSeed.enabled;
     }
 
-    private int batches() {
+    /** Only call this when {@link #canRun} is true. Finds the chunks near players itself when they are not given. */
+    public static SpawnScout prepare(final ServerLevel level, final @Nullable List<LevelChunk> nearChunks, final List<MobCategory> categories, final long timeInhabited) {
+        final ReferenceList<LevelChunk> ticking = level.moonrise$getPlayerTickingChunks();
+        final LevelChunk[] chunks = nearChunks != null ? nearChunks.toArray(new LevelChunk[0]) : Arrays.copyOf(ticking.getRawDataUnchecked(), ticking.size());
+        return new SpawnScout(level, chunks, nearChunks != null, categories, timeInhabited);
+    }
+
+    @Override
+    public int batches() {
         return (this.chunks.length + BATCH - 1) / BATCH;
     }
 
-    private void work() {
-        final int batches = this.batches();
-        for (int batch; (batch = this.next.getAndIncrement()) < batches; ) {
+    @Override
+    public void run(final int batch) {
+        for (int i = batch * BATCH, end = Math.min(this.chunks.length, i + BATCH); i < end; i++) {
+            this.states[i] = PENDING;
             try {
-                for (int i = batch * BATCH, end = Math.min(this.chunks.length, i + BATCH); i < end; i++) {
-                    this.scoutChunk(i);
-                }
-            } finally {
-                if (this.finished.incrementAndGet() == batches && Thread.currentThread() != this.main) LockSupport.unpark(this.main);
+                this.states[i] = this.scoutChunk(i);
+            } catch (final Throwable throwable) {
+                this.failed(throwable);
             }
         }
     }
 
-    private void scoutChunk(final int index) {
-        final LevelChunk chunk = (LevelChunk) this.chunks[index];
-        if (!this.level.getWorldBorder().isWithinBounds(chunk.getPos())) return;
+    private byte scoutChunk(final int index) {
+        final LevelChunk chunk = this.chunks[index];
+        if (!this.allNear && !this.level.getChunkSource().chunkMap.mshl$isNearPlayer(chunk)) return FAR;
+        chunk.incrementInhabitedTime(this.timeInhabited);
+        if (!this.level.getWorldBorder().isWithinBounds(chunk.getPos())) return QUIET;
+        final NearbyPlayers.TrackedChunk nearby = chunk.moonrise$getChunkHolder().holderData.nearbyPlayers;
+        final ReferenceList<ServerPlayer> players = nearby == null ? null : nearby.getPlayers(NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
+        if (players == null) return QUIET;
+        boolean pending = false;
+        long nothing = 0L;
         for (int c = 0; c < this.categories.length; c++) {
             final MobCategory category = this.categories[c];
             try {
-                if (NaturalSpawner.mshl$mayAttempt(this.level, chunk, category)
-                    && !NaturalSpawner.mshl$scoutAttempt(category, this.level, chunk, this.generator, this.random(chunk, category), this)) {
+                if (!this.mayAttempt(players, category, this.limits[c])) continue;
+                if (NaturalSpawner.mshl$scoutAttempt(category, this.level, chunk, this.generator, this.random(chunk, category), this)) {
+                    pending = true;
+                } else {
                     this.results[index * this.categories.length + c] = NOTHING;
+                    nothing |= 1L << c;
                 }
             } catch (final Bail ignored) {
-                // left to the main thread
+                pending = true; // left to the main thread
             } catch (final Throwable throwable) {
-                if (!reportedFailure) {
-                    reportedFailure = true;
-                    LOGGER.warn("Could not scout a mob spawn attempt, leaving it to the main thread", throwable);
-                }
+                pending = true;
+                this.failed(throwable);
             }
         }
+        if (pending || this.visitAll) return PENDING;
+        for (int c = 0; nothing != 0L; c++, nothing >>>= 1) {
+            if ((nothing & 1L) != 0L) chunk.failedSpawnAttempts[this.categories[c].ordinal()]++;
+        }
+        return QUIET;
+    }
+
+    /** Same per-player limit as in spawnForChunk. Spawning only ever counts up, so a limit that is reached now stays reached. */
+    private boolean mayAttempt(final ReferenceList<ServerPlayer> players, final MobCategory category, final int limit) {
+        final ServerPlayer[] raw = players.getRawDataUnchecked();
+        final int size = players.size();
+        for (int i = 0; i < size; i++) {
+            if (limit - this.level.getChunkSource().chunkMap.getMobCountNear(raw[i], category) <= 0) return false;
+        }
+        return size > 0;
+    }
+
+    private void failed(final Throwable throwable) {
+        if (reportedFailure) return;
+        reportedFailure = true;
+        LOGGER.warn("Could not scout a mob spawn attempt, leaving it to the main thread", throwable);
+    }
+
+    public int size() {
+        return this.chunks.length;
+    }
+
+    /** The chunk when mobs may spawn in it this tick, or null when it is too far from players. */
+    public @Nullable LevelChunk near(final int index) {
+        return this.states[index] == FAR ? null : this.chunks[index];
+    }
+
+    /** The chunk when the main thread still has to try to spawn mobs in it, otherwise null. */
+    public @Nullable LevelChunk pending(final int index) {
+        return this.states[index] == PENDING || this.outdated && this.states[index] == QUIET ? this.chunks[index] : null;
     }
 
     public boolean nothingSpawns(final int chunkIndex, final int categoryIndex) {
-        return this.results[chunkIndex * this.categories.length + categoryIndex] == NOTHING;
+        return !this.outdated && this.results[chunkIndex * this.categories.length + categoryIndex] == NOTHING;
     }
 
     /** The scout and the main thread must get the same numbers for the same attempt. */

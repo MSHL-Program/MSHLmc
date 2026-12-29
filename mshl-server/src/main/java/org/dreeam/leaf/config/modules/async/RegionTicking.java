@@ -30,7 +30,7 @@ public class RegionTicking extends ConfigModules {
 
         enabled = config.getBoolean(getBasePath() + ".enabled", enabled);
         threads = config.getInt(getBasePath() + ".threads", threads);
-        threads = Math.clamp(threads <= 0 ? Runtime.getRuntime().availableProcessors() / 2 : threads, 1, 15);
+        threads = Math.clamp(threads <= 0 ? Runtime.getRuntime().availableProcessors() - 1 : threads, 1, 15);
     }
 
     @Override

@@ -1,0 +1,418 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 09:09:20 +0000
+Subject: [PATCH] MSHL - Tick all worlds in steps
+
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 390029ef63b31202558cf41809b56b33fef91e0f..4989326700ad4e6b7738fc08f92866b54e0d6ef8 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1891,6 +1891,30 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+     }
+     // Leaf end - SparklyPaper - parallel world ticking - move level ticking logic out for branch convergence
+ 
++    // MSHL start - Tick worlds in steps
++    /** Runs a step of the tick for every world, like {@link #tickLevel} does with the whole tick. */
++    public void mshl$forEachLevel(final List<ServerLevel> levels, final java.util.function.Consumer<ServerLevel> step) {
++        for (final ServerLevel level : levels) {
++            net.minecraft.world.level.block.entity.HopperBlockEntity.skipHopperEvents = level.paperConfig().hopper.disableMoveEvent || org.bukkit.event.inventory.InventoryMoveItemEvent.getHandlerList().getRegisteredListeners().length == 0; // different for each world
++            final long start = Util.getNanos();
++            try {
++                step.accept(level);
++            } catch (final Throwable throwable) {
++                final CrashReport crashReport = CrashReport.forThrowable(throwable, "Exception ticking world");
++                level.fillReportDetails(crashReport);
++                throw new ReportedException(crashReport);
++            }
++            level.pwt$lastTickNanos += Util.getNanos() - start;
++        }
++    }
++
++    public void mshl$recordTickTimes(final ServerLevel level) {
++        level.tickTimes5s.add(this.tickCount, level.pwt$lastTickNanos);
++        level.tickTimes10s.add(this.tickCount, level.pwt$lastTickNanos);
++        level.tickTimes1m.add(this.tickCount, level.pwt$lastTickNanos);
++    }
++    // MSHL end - Tick worlds in steps
++
+     protected void tickChildren(BooleanSupplier hasTimeLeft) {
+         ProfilerFiller profilerFiller = Profiler.get();
+         this.getPlayerList().getPlayers().forEach(serverPlayer1 -> serverPlayer1.connection.suspendFlushing());
+@@ -1988,6 +2012,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+                 serverLevel.explosionDensityCache.clear(); // Paper - Optimize explosions
+             }
+ 
++            if (kr.maeshil.mshl.world.WorldSteps.isEnabled()) kr.maeshil.mshl.world.WorldSteps.finish(this, hasTimeLeft); // MSHL - Tick worlds in steps
+             while (!tasks.isEmpty()) {
+                 final ServerLevel serverLevel = tasks.poll().get(); // Leaf - thread unsafe chunk map
+                 serverLevel.getChunkSource().fullChunksNonSync.setThread(); // Leaf - thread unsafe chunk map
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 7721c702e84c492bb24824a9a77dbf528fc3fbfe..ab6e4e7b422397de5fb2d1fa95d0037af4487404 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -745,6 +745,12 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+     }
+     // Paper end - optimise chunk tick iteration
+ 
++    // MSHL start - Parallel mob spawning
++    public boolean mshl$isNearPlayer(final LevelChunk chunk) {
++        return this.isChunkNearPlayer(this, chunk.getPos(), chunk);
++    }
++    // MSHL end - Parallel mob spawning
++
+     void collectSpawningChunks(List<LevelChunk> output) {
+         // Paper start - optimise chunk tick iteration
+         final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.level.chunk.LevelChunk> tickingChunks = ((ca.spottedleaf.moonrise.patches.chunk_tick_iteration.ChunkTickServerLevel)this.level).moonrise$getPlayerTickingChunks();
+@@ -1054,12 +1060,13 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$setTrackedEntity(null); // Paper - optimise entity tracker
+     }
+ 
++    public kr.maeshil.mshl.tracker.@Nullable TrackerScout mshl$trackerScout; // MSHL - Parallel entity tracking
+     // Paper start - optimise entity tracker
+     private void newTrackerTick() {
+         final ca.spottedleaf.moonrise.patches.chunk_system.level.entity.server.ServerEntityLookup entityLookup = (ca.spottedleaf.moonrise.patches.chunk_system.level.entity.server.ServerEntityLookup)((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getEntityLookup();;
+ 
+         final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.entity.Entity> trackerEntities = entityLookup.trackerEntities;
+-        final kr.maeshil.mshl.tracker.TrackerScout scout = kr.maeshil.mshl.tracker.TrackerScout.run(this.level, trackerEntities); // MSHL - Parallel entity tracking
++        final kr.maeshil.mshl.tracker.TrackerScout scout = this.mshl$trackerScout; // MSHL - Parallel entity tracking
+         final Entity[] trackerEntitiesRaw = trackerEntities.getRawDataUnchecked();
+         for (int i = 0, len = trackerEntities.size(); i < len; ++i) {
+             final Entity entity = trackerEntitiesRaw[i];
+@@ -1081,11 +1088,10 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                 tracker.serverEntity.sendChanges();
+             }
+         }
+-        if (scout != null) kr.maeshil.mshl.tracker.TrackerScout.finish(); // MSHL - Parallel entity tracking
+     }
+     // Paper end - optimise entity tracker
+ 
+-    protected void tick() {
++    public void tick() { // MSHL - Tick worlds in steps - public
+         // Leaf start - Multithreaded tracker
+         if (org.dreeam.leaf.config.modules.async.MultithreadedTracker.enabled) {
+             final ServerLevel level = this.level;
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index 72e56b4d81360e02c9ad644a81bda83290dc0017..0dd9e3a125613ea966a49bfb09168f50e50b727b 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -502,6 +502,20 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+ 
+     @Override
+     public void tick(BooleanSupplier hasTimeLeft, boolean tickChunks) {
++        // MSHL start - Tick worlds in steps
++        this.mshl$tickStart(tickChunks);
++        if (tickChunks) {
++            ProfilerFiller profilerFiller = Profiler.get();
++            profilerFiller.push("chunks");
++            this.tickChunks();
++            if (!org.dreeam.leaf.config.modules.gameplay.Knockback.useLegacyTrackerTicking) this.chunkMap.tick(); // Leaf - Use legacy tracker ticking
++            profilerFiller.pop();
++        }
++        this.mshl$tickEnd(hasTimeLeft);
++    }
++
++    public void mshl$tickStart(boolean tickChunks) {
++        // MSHL end - Tick worlds in steps
+         ProfilerFiller profilerFiller = Profiler.get();
+         profilerFiller.push("purge");
+         if (this.level.tickRateManager().runsNormally() || !tickChunks || this.level.spigotConfig.unloadFrozenChunks) { // Spigot
+@@ -512,17 +526,47 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         profilerFiller.popPush("chunks");
+         if (tickChunks) {
+             ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getPlayerChunkLoader().tick(); // Paper - rewrite chunk system
+-            this.tickChunks();
+-            if (!org.dreeam.leaf.config.modules.gameplay.Knockback.useLegacyTrackerTicking) this.chunkMap.tick(); // Leaf - Use legacy tracker ticking
++            // MSHL start - Tick worlds in steps
+         }
++        profilerFiller.pop();
++    }
+ 
+-        profilerFiller.popPush("unload");
++    public void mshl$tickEnd(BooleanSupplier hasTimeLeft) {
++        ProfilerFiller profilerFiller = Profiler.get();
++        profilerFiller.push("unload");
++        // MSHL end - Tick worlds in steps
+         this.chunkMap.tick(hasTimeLeft);
+         profilerFiller.pop();
+         this.clearCache();
+     }
+ 
+-    private void tickChunks() {
++    // MSHL start - Tick worlds in steps
++    public kr.maeshil.mshl.spawn.@Nullable SpawnScout mshl$spawnScout; // only while its answers are used
++    private kr.maeshil.mshl.chunk.@Nullable RandomTickScout mshl$randomTickScout;
++    private @Nullable List<MobCategory> mshl$spawnCategories;
++
++    /** Does the beginning of {@link #tickChunks} early and adds what other threads can check before the rest. */
++    public void mshl$prepareChunkTick(final List<kr.maeshil.mshl.thread.ReadOnlyWorkers.Job> jobs) {
++        this.mshl$spawnScout = null;
++        if (this.level.isDebug() || !this.level.tickRateManager().runsNormally() || !this.level.paperConfig().unsupportedSettings.ticking.chunks) return;
++        this.mshl$spawnCategories = this.mshl$countMobs(Profiler.get());
++        if (lastSpawnState != null && (!org.dreeam.leaf.config.modules.async.AsyncMobSpawning.enabled || _pufferfish_spawnCountsReady.get())
++            && kr.maeshil.mshl.spawn.SpawnScout.canRun(this.level, this.mshl$spawnCategories)) {
++            if (org.dreeam.leaf.config.modules.async.AsyncMobSpawning.enabled) {
++                updatePerPlayerMobCount();
++            }
++            lastSpawnState.applyPerPlayerMobCount(this.level);
++            final boolean optimized = org.dreeam.leaf.config.modules.opt.OptimizeMobSpawning.enabled;
++            if (optimized) this.level.natureSpawnChunkMap.tick(this.level, this.spawningChunks);
++            this.mshl$spawnScout = kr.maeshil.mshl.spawn.SpawnScout.prepare(this.level, optimized ? this.spawningChunks : null, this.mshl$spawnCategories, this.level.getGameTime() - this.lastInhabitedUpdate);
++            jobs.add(this.mshl$spawnScout);
++        }
++        this.mshl$randomTickScout = kr.maeshil.mshl.chunk.RandomTickScout.prepare(this.level);
++        if (this.mshl$randomTickScout != null) jobs.add(this.mshl$randomTickScout);
++    }
++
++    public void tickChunks() {
++        // MSHL end - Tick worlds in steps
+         long gameTime = this.level.getGameTime();
+         long l = gameTime - this.lastInhabitedUpdate;
+         this.lastInhabitedUpdate = gameTime;
+@@ -599,7 +643,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         profiler.pop();
+     }
+ 
+-    private void tickChunks(ProfilerFiller profiler, long timeInhabited) {
++    private List<MobCategory> mshl$countMobs(ProfilerFiller profiler) { // MSHL - Tick worlds in steps - moved out of tickChunks
+         profiler.push("naturalSpawnCount");
+         int naturalSpawnChunkCount = this.distanceManager.getNaturalSpawnChunkCount();
+         // Paper start - Optional per player mob spawns
+@@ -636,11 +680,24 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+             filteredSpawningCategories = List.of();
+         }
+ 
++        // MSHL start - Tick worlds in steps
++        profiler.pop();
++        return filteredSpawningCategories;
++    }
++
++    private void tickChunks(ProfilerFiller profiler, long timeInhabited) {
++        final List<MobCategory> filteredSpawningCategories = this.mshl$spawnCategories != null ? this.mshl$spawnCategories : this.mshl$countMobs(profiler);
++        final kr.maeshil.mshl.spawn.SpawnScout spawnScout = this.mshl$spawnScout;
++        final kr.maeshil.mshl.chunk.RandomTickScout randomTickScout = this.mshl$randomTickScout;
++        this.mshl$spawnCategories = null;
++        this.mshl$randomTickScout = null;
++        profiler.push("naturalSpawnCount");
++        // MSHL end - Tick worlds in steps
+         List<LevelChunk> list = this.spawningChunks;
+ 
+         try {
+             profiler.popPush("filteringSpawningChunks");
+-            if (org.dreeam.leaf.config.modules.opt.OptimizeMobSpawning.enabled) { this.level.natureSpawnChunkMap.tick(this.level, list); } else { this.chunkMap.collectSpawningChunks(list); } // Leaf - optimize mob spawning
++            if (spawnScout != null) {} else /* MSHL - Parallel mob spawning */ if (org.dreeam.leaf.config.modules.opt.OptimizeMobSpawning.enabled) { this.level.natureSpawnChunkMap.tick(this.level, list); } else { this.chunkMap.collectSpawningChunks(list); } // Leaf - optimize mob spawning
+             profiler.popPush("shuffleSpawningChunks");
+             // Paper start - chunk tick iteration optimisation
+             // Leaf start - paw optimization - Only set seed if is really used
+@@ -652,6 +709,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+             // Paper end - chunk tick iteration optimisation
+             profiler.popPush("tickSpawningChunks");
+ 
++            if (spawnScout != null) { this.mshl$tickScoutedChunks(spawnScout, filteredSpawningCategories, lastSpawnState); this.mshl$spawnScout = null; } else // MSHL - Parallel mob spawning
+             // Leaf start - optimize mob spawning
+             if (!org.dreeam.leaf.config.modules.async.AsyncMobSpawning.enabled || _pufferfish_spawnCountsReady.get()) {
+                 NaturalSpawner.SpawnState currentState = lastSpawnState;
+@@ -661,16 +719,14 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+                         updatePerPlayerMobCount();
+                     }
+                     currentState.applyPerPlayerMobCount(level);
+-                    final kr.maeshil.mshl.spawn.SpawnScout scout = kr.maeshil.mshl.spawn.SpawnScout.run(this.level, list, filteredSpawningCategories); // MSHL - Parallel mob spawning
+                     if (list instanceof it.unimi.dsi.fastutil.objects.ObjectArrayList<LevelChunk> levelChunks) {
+                         Object[] raw = levelChunks.elements();
+                         for (int _index = 0, _size = levelChunks.size(); _index < _size; _index++) {
+-                            this.tickSpawningChunk((LevelChunk) raw[_index], timeInhabited, filteredSpawningCategories, currentState, scout, _index); // Pufferfish // MSHL - Parallel mob spawning
++                            this.tickSpawningChunk((LevelChunk) raw[_index], timeInhabited, filteredSpawningCategories, currentState); // Pufferfish
+                         }
+                     } else {
+-                        int chunkIndex = 0; // MSHL - Parallel mob spawning
+                         for (LevelChunk levelChunk : list) {
+-                            this.tickSpawningChunk(levelChunk, timeInhabited, filteredSpawningCategories, currentState, scout, chunkIndex++); // Pufferfish // MSHL - Parallel mob spawning
++                            this.tickSpawningChunk(levelChunk, timeInhabited, filteredSpawningCategories, currentState); // Pufferfish
+                         }
+                     }
+                 }
+@@ -686,10 +742,11 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         if (org.dreeam.leaf.config.modules.opt.OptimizeRandomTick.enabled) {
+             this.level.randomTickSystem.tick(this.level);
+         } else {
++            if (randomTickScout != null) { randomTickScout.apply(); } else // MSHL - Parallel random ticks
+             this.iterateTickingChunksFaster(); // Paper - chunk tick iteration optimisations
+         }
+         // Leaf end - optimize random tick
+-        if (flag) {
++        if (this.level.getGameRules().get(GameRules.SPAWN_MOBS) && !this.level.players().isEmpty()) { // MSHL - Tick worlds in steps
+             profiler.popPush("customSpawners");
+             this.level.tickCustomSpawners(this.spawnEnemies);
+         }
+@@ -697,7 +754,23 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         profiler.pop();
+     }
+ 
+-    private void tickSpawningChunk(LevelChunk chunk, long timeInhabited, List<MobCategory> spawnCategories, NaturalSpawner.SpawnState spawnState, final kr.maeshil.mshl.spawn.@Nullable SpawnScout scout, final int chunkIndex) { // MSHL - Parallel mob spawning
++    // MSHL start - Parallel mob spawning
++    private void mshl$tickScoutedChunks(final kr.maeshil.mshl.spawn.SpawnScout scout, final List<MobCategory> spawnCategories, final NaturalSpawner.SpawnState spawnState) {
++        final ca.spottedleaf.moonrise.common.list.ReferenceList<LevelChunk> ticking = this.level.moonrise$getPlayerTickingChunks();
++        final boolean thunder = this.level.isRaining() && this.level.isThundering();
++        for (int i = 0, size = scout.size(); i < size; i++) {
++            LevelChunk chunk;
++            if (thunder && (chunk = scout.near(i)) != null && ticking.contains(chunk)) {
++                this.level.tickThunder(chunk);
++            }
++            if ((chunk = scout.pending(i)) != null && ticking.contains(chunk) && this.level.getWorldBorder().isWithinBounds(chunk.getPos())) { // a plugin may have unloaded it since
++                NaturalSpawner.spawnForChunk(this.level, chunk, spawnState, spawnCategories, scout, i);
++            }
++        }
++    }
++    // MSHL end - Parallel mob spawning
++
++    private void tickSpawningChunk(LevelChunk chunk, long timeInhabited, List<MobCategory> spawnCategories, NaturalSpawner.SpawnState spawnState) {
+         ChunkPos pos = chunk.getPos();
+         chunk.incrementInhabitedTime(timeInhabited);
+         if (true) { // Paper - rewrite chunk system
+@@ -706,7 +779,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+ 
+         if (!spawnCategories.isEmpty()) {
+             if (this.level.getWorldBorder().isWithinBounds(pos)) { // Paper - rewrite chunk system // Leaf - optimize mob spawning
+-                NaturalSpawner.spawnForChunk(this.level, chunk, spawnState, spawnCategories, scout, chunkIndex); // MSHL - Parallel mob spawning
++                NaturalSpawner.spawnForChunk(this.level, chunk, spawnState, spawnCategories);
+             }
+         }
+     }
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index c51bd34983f4147fb8c8f324805ca7662c29d2c6..47b558d81ef8337c640aa1de40429043c7e7a86a 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1011,8 +1011,33 @@ public class ServerLevel extends Level implements ServerEntityGetter, WorldGenLe
+         }
+ 
+         profilerFiller.popPush("chunkSource");
++        // MSHL start - Tick worlds in steps
++        if (kr.maeshil.mshl.world.WorldSteps.isEnabled()) {
++            this.getChunkSource().mshl$tickStart(true);
++            this.handlingTick = false;
++            profilerFiller.pop();
++            return; // continues in WorldSteps.finish
++        }
+         this.getChunkSource().tick(hasTimeLeft, true);
+-        profilerFiller.popPush("blockEvents");
++        profilerFiller.pop();
++        this.mshl$tickAfterChunks();
++        this.mshl$tickAfterEntities();
++    }
++
++    public void mshl$tickChunks() {
++        this.handlingTick = true;
++        this.getChunkSource().tickChunks();
++        this.handlingTick = false;
++    }
++
++    /** With region ticking, its mobs are only collected here. */
++    public void mshl$tickAfterChunks() {
++        final ProfilerFiller profilerFiller = Profiler.get();
++        final TickRateManager tickRateManager = this.tickRateManager();
++        final boolean runsNormally = tickRateManager.runsNormally();
++        this.handlingTick = true;
++        profilerFiller.push("blockEvents");
++        // MSHL end - Tick worlds in steps
+         if (runsNormally) {
+             this.runBlockEvents();
+         }
+@@ -1078,9 +1103,17 @@ public class ServerLevel extends Level implements ServerEntityGetter, WorldGenLe
+                             }
+                         }
+                     };
+-            if (!kr.maeshil.mshl.region.RegionTicker.tick(this, this.entityTickList, tickEntity)) {
++            if (!kr.maeshil.mshl.region.RegionTicker.collect(this, this.entityTickList, tickEntity)) {
+                 this.entityTickList.forEach(tickEntity);
+             }
++            profilerFiller.pop();
++        }
++    }
++
++    public void mshl$tickAfterEntities() {
++        final ProfilerFiller profilerFiller = Profiler.get();
++        if (this.emptyTime < 300) {
++            profilerFiller.push("entities");
+             // MSHL end - Region ticking
+             if (this.paperConfig().unsupportedSettings.ticking.blockEntities) { // Paper - option to disable ticking
+             profilerFiller.popPush("blockEntities");
+diff --git a/net/minecraft/util/Util.java b/net/minecraft/util/Util.java
+index b939f1807aaada171767bdfe5d63d7b950310bfb..cb75ab5b63f735bc07fb65e2e459033d86f86ed7 100644
+--- a/net/minecraft/util/Util.java
++++ b/net/minecraft/util/Util.java
+@@ -165,6 +165,7 @@ public class Util {
+                     @Override
+                     protected void onStart() {
+                         TracyClient.setThreadName(string, name.hashCode());
++                        kr.maeshil.mshl.thread.LowPriority.lowerCurrentThread(); // MSHL - Java ignores the priority below on Linux
+                         super.onStart();
+                     }
+ 
+diff --git a/net/minecraft/world/entity/ai/behavior/AnimalMakeLove.java b/net/minecraft/world/entity/ai/behavior/AnimalMakeLove.java
+index 0eb23e01808d94505349c76eedd47b0e41842127..bf40a684b1613801133e4e29579d0895addb96ed 100644
+--- a/net/minecraft/world/entity/ai/behavior/AnimalMakeLove.java
++++ b/net/minecraft/world/entity/ai/behavior/AnimalMakeLove.java
+@@ -53,6 +53,7 @@ public class AnimalMakeLove extends Behavior<Animal> {
+     protected void start(ServerLevel level, Animal entity, long gameTime) {
+         Animal animal = this.findValidBreedPartner(entity).get();
+         entity.getBrain().setMemory(MemoryModuleType.BREED_TARGET, animal);
++        if (kr.maeshil.mshl.region.RegionTicker.isFar(animal)) kr.maeshil.mshl.region.RegionTicker.syncRun("far mob", () -> animal.getBrain().setMemory(MemoryModuleType.BREED_TARGET, entity)); else // MSHL - Region ticking
+         animal.getBrain().setMemory(MemoryModuleType.BREED_TARGET, entity);
+         BehaviorUtils.lockGazeAndWalkToEachOther(entity, animal, this.speedModifier, this.closeEnoughDistance);
+         int i = 60 + entity.getRandom().nextInt(50);
+diff --git a/net/minecraft/world/entity/ai/behavior/BehaviorUtils.java b/net/minecraft/world/entity/ai/behavior/BehaviorUtils.java
+index 6deb19ff8ba643cfeb04a76f07567efb703e87aa..0aa894bcba5a4cce58811fff42194113ad597f6b 100644
+--- a/net/minecraft/world/entity/ai/behavior/BehaviorUtils.java
++++ b/net/minecraft/world/entity/ai/behavior/BehaviorUtils.java
+@@ -29,6 +29,12 @@ public class BehaviorUtils {
+     }
+ 
+     public static void lockGazeAndWalkToEachOther(LivingEntity firstEntity, LivingEntity secondEntity, float speed, int distance) {
++        // MSHL start - Region ticking
++        if (kr.maeshil.mshl.region.RegionTicker.isFar(secondEntity)) {
++            kr.maeshil.mshl.region.RegionTicker.syncRun("far mob", () -> lockGazeAndWalkToEachOther(firstEntity, secondEntity, speed, distance));
++            return;
++        }
++        // MSHL end - Region ticking
+         lookAtEachOther(firstEntity, secondEntity);
+         setWalkAndLookTargetMemoriesToEachOther(firstEntity, secondEntity, speed, distance);
+     }
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+index 305b567015d8fd1efd2d06f5a9c3cb99e1a847a0..1ea24b47302e5aa125e838d9bb7015535d443efc 100644
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -444,18 +444,10 @@ public final class NaturalSpawner {
+     }
+ 
+     // MSHL start - Parallel mob spawning
+-    /** Same per-player limit as spawnForChunk, without side effects. Only a hint: the main thread checks the limit again. */
+-    public static boolean mshl$mayAttempt(final ServerLevel level, final LevelChunk chunk, final MobCategory category) {
+-        final int limit = org.bukkit.craftbukkit.util.CraftSpawnCategory.isValidForLimits(org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(category))
+-            ? level.getWorld().getSpawnLimit(org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(category)) : category.getMaxInstancesPerChunk();
+-        final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.server.level.ServerPlayer> inRange =
+-            level.moonrise$getNearbyPlayers().getPlayers(chunk.getPos(), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
+-        if (inRange == null) return false;
+-        final net.minecraft.server.level.ServerPlayer[] players = inRange.getRawDataUnchecked();
+-        for (int i = 0, len = inRange.size(); i < len; i++) {
+-            if (limit - level.getChunkSource().chunkMap.getMobCountNear(players[i], category) <= 0) return false;
+-        }
+-        return inRange.size() > 0;
++    /** The per-player limit that spawnForChunk uses for the category. */
++    public static int mshl$limit(final ServerLevel level, final MobCategory category) {
++        final org.bukkit.entity.SpawnCategory spawnCategory = org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(category);
++        return org.bukkit.craftbukkit.util.CraftSpawnCategory.isValidForLimits(spawnCategory) ? level.getWorld().getSpawnLimit(spawnCategory) : category.getMaxInstancesPerChunk();
+     }
+ 
+     /**
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index 083479415a7cf8b9ea0f2b926c1cc4100c84b9e7..d00093f5c38cded70219d0f7dbec2915263f6964 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -447,6 +447,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+             if (blockState == state) {
+                 return null;
+             } else {
++                kr.maeshil.mshl.spawn.SpawnScout.blockChanged(this.level); // MSHL - Parallel mob spawning
+                 // Leaf start - optimize random tick
+                 if (blockState.isRandomlyTicking() != state.isRandomlyTicking()) {
+                     leaf$tickingBlocksDirty = true;

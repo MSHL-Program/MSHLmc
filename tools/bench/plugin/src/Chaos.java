@@ -131,10 +131,13 @@ final class Chaos {
             LivingEntity far = all.get(random.nextInt(all.size()));
             LivingEntity other = all.get(random.nextInt(all.size()));
             if (far instanceof Player || !far.isValid()) return;
-            switch (random.nextInt(5)) {
+            switch (random.nextInt(6)) {
                 case 0 -> far.remove();
                 case 1 -> far.teleport(other);
                 case 2 -> far.damage(3, other);
+                case 4 -> { // 지금 처리하고 있는 몹을 먼 곳으로 옮깁니다.
+                    if (event instanceof EntityEvent own && own.getEntity() instanceof Mob mob && mob.isValid()) mob.teleport(other);
+                }
                 case 3 -> far.getLocation().getBlock().setType(random.nextBoolean() ? Material.AIR : Material.COBWEB);
                 default -> far.getNearbyEntities(16, 16, 16).forEach(near -> near.setVelocity(new org.bukkit.util.Vector(0, 0.3, 0)));
             }

@@ -30,7 +30,7 @@ public class ParallelMobSpawning extends ConfigModules {
         enabled = config.getBoolean(getBasePath() + ".enabled", enabled);
         threads = config.getInt(getBasePath() + ".threads", threads);
         if (threads <= 0) {
-            threads = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 7);
+            threads = Math.clamp(Runtime.getRuntime().availableProcessors() - 1, 1, 7);
         }
     }
 }

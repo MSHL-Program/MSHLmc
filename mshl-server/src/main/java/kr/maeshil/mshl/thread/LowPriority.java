@@ -45,11 +45,13 @@ public final class LowPriority {
         done.join();
     }
 
-    private static void lowerCurrentThread() {
+    /** For threads that can do this themselves when they start. It cannot be undone. */
+    public static void lowerCurrentThread() {
+        if (!LINUX || !LowPriorityChunkWorkers.enabled) return;
         try {
             LibC.nice(NICE);
         } catch (final Throwable throwable) { // no native access, for example a system without glibc
-            LOGGER.warn("Could not lower the priority of the chunk workers, they keep the normal one: {}", throwable.toString());
+            LOGGER.warn("Could not lower the priority of background threads, they keep the normal one: {}", throwable.toString());
         }
     }
 

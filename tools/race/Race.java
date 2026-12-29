@@ -4,7 +4,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.LongAdder;
 
-/** Reports fields and array elements that two region threads touch without a stop in between, at least one of them writing. */
+/**
+ * Reports fields and array elements that two helper threads touch without a stop in between, at least one of them writing.
+ * Two regions that were ticked one after the other do not count, because the second one only starts after the first one is done.
+ */
 public final class Race {
     private static final int BITS = 20, SIZE = 1 << BITS, WAYS = 8;
     private static final Object[] owner = new Object[SIZE];
@@ -13,6 +16,10 @@ public final class Race {
     private static final AtomicIntegerArray locks = new AtomicIntegerArray(1 << 12);
     private static final byte[] kind = new byte[1 << 16]; // by thread id: 0 unknown, 1 other, 2 main, 3.. region
     private static final boolean[] busy = new boolean[16];
+    private static final int[] accessRun = new int[SIZE * 8], writeRun = new int[SIZE * 8]; // by slot and thread: the region tick of the last access
+    private static final java.util.concurrent.atomic.AtomicInteger clock = new java.util.concurrent.atomic.AtomicInteger();
+    private static final AtomicIntegerArray ends = new AtomicIntegerArray(1 << 24); // by the time a region tick started: the time it ended
+    private static final int[] run = new int[16]; // by thread: the time its region tick started
     private static volatile Thread sharing;
     private static volatile int epoch = 1;
     public static volatile String[] names = new String[1 << 21];
@@ -24,6 +31,19 @@ public final class Race {
 
     public static void sharing(final Thread thread) { sharing = thread; epoch++; }
 
+    public static void startRegion() { final int s = self(); if (s == 0) return; final int now = clock.incrementAndGet(); ends.set(now & ends.length() - 1, 0); run[s] = now; }
+    public static void endRegion() { final int s = self(); if (s != 0) { ends.set(run[s] & ends.length() - 1, clock.incrementAndGet()); run[s] = 0; } }
+
+    /** Whether one of the threads touched the slot in a region tick that was not over when the current one of this thread started. */
+    private static boolean overlaps(final int threads, final int[] runs, final int slot, final int self) {
+        for (int t = 0; t < 8; t++) {
+            if (t == self || (threads & 1 << t) == 0) continue;
+            final int then = runs[slot * 8 + t], end = then == 0 ? 0 : ends.get(then & ends.length() - 1);
+            if (end == 0 || run[self] == 0 || end > run[self]) return true;
+        }
+        return false;
+    }
+
     private static int self() {
         final Thread thread = Thread.currentThread();
         final long id = thread.threadId();
@@ -33,7 +53,7 @@ public final class Race {
             final String name = thread.getName();
             k = 1;
             if (name.equals("Server thread")) k = 2;
-            else if (name.startsWith("MSHL Mob Spawning #")) k = 2 + Math.min(5, name.charAt(19) - '0');
+            else if (name.startsWith("MSHL Reader #")) k = 2 + Math.min(5, name.charAt(13) - '0');
             else if (name.startsWith("MSHL Region #")) k = 2 + Math.min(5, name.charAt(13) - '0');
             kind[(int) id] = (byte) k;
         }
@@ -72,10 +92,11 @@ public final class Race {
             if (when[slot] != now || owner[slot] != object || what[slot] != field) {
                 owner[slot] = object; what[slot] = field; when[slot] = now; readers[slot] = writers[slot] = 0; writeSite[slot] = 0;
             }
-            if ((writers[slot] & ~bit) != 0) { other = writeSite[slot]; otherWrote = true; }
-            else if (write && (readers[slot] & ~bit) != 0) other = lastSite[slot];
+            if (overlaps(writers[slot], writeRun, slot, self)) { other = writeSite[slot]; otherWrote = true; }
+            else if (write && overlaps(readers[slot], accessRun, slot, self)) other = lastSite[slot];
             before = traces[slot]; traces[slot] = mine;
-            if (write) { writers[slot] |= (byte) bit; writeSite[slot] = site; } else readers[slot] |= (byte) bit;
+            if (write) { writers[slot] |= (byte) bit; writeSite[slot] = site; writeRun[slot * 8 + self] = run[self]; } else readers[slot] |= (byte) bit;
+            accessRun[slot * 8 + self] = run[self];
             lastSite[slot] = site;
         } finally {
             locks.set(lock, 0);

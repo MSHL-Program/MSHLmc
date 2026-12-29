@@ -3,8 +3,12 @@ package kr.maeshil.mshl.tracker;
 import ca.spottedleaf.moonrise.common.list.ReferenceList;
 import ca.spottedleaf.moonrise.common.misc.NearbyPlayers;
 import ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity;
+import ca.spottedleaf.moonrise.patches.chunk_system.level.entity.server.ServerEntityLookup;
 import ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity;
 import com.mojang.logging.LogUtils;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import kr.maeshil.mshl.thread.ReadOnlyWorkers;
@@ -24,7 +28,7 @@ import org.slf4j.Logger;
  * so showing, hiding and plugin events stay on the main thread and in order.
  */
 @NullMarked
-public final class TrackerScout {
+public final class TrackerScout implements ReadOnlyWorkers.Job {
     /** -Dmshl.verify-tracking=true runs the original code for every entity as well and reports wrong answers. */
     public static final boolean VERIFY = Boolean.getBoolean("mshl.verify-tracking");
     private static final Logger LOGGER = LogUtils.getClassLogger();
@@ -43,20 +47,37 @@ public final class TrackerScout {
         this.upToDate = new boolean[entities.length];
     }
 
-    /** Returns null when the tracker should simply run as usual. */
-    public static @Nullable TrackerScout run(final ServerLevel level, final ReferenceList<Entity> trackerEntities) {
-        if (!ParallelEntityTracking.enabled || (long) trackerEntities.size() * level.players().size() < MIN_PAIRS) {
-            return null;
+    /** Checks the entities of all worlds. The trackers of all worlds have to run right after this, followed by {@link #finish}. */
+    public static void run(final List<ServerLevel> levels) {
+        if (!ParallelEntityTracking.enabled) return;
+        long pairs = 0L;
+        for (final ServerLevel level : levels) pairs += (long) trackerEntities(level).size() * level.players().size();
+        if (pairs < MIN_PAIRS) return;
+        final List<TrackerScout> scouts = new ArrayList<>(levels.size());
+        for (final ServerLevel level : levels) {
+            if (level.players().isEmpty()) continue;
+            final ReferenceList<Entity> entities = trackerEntities(level);
+            final TrackerScout scout = new TrackerScout(Arrays.copyOf(entities.getRawDataUnchecked(), entities.size(), Entity[].class));
+            level.getChunkSource().chunkMap.mshl$trackerScout = scout;
+            scouts.add(scout);
         }
-        final TrackerScout scout = new TrackerScout(java.util.Arrays.copyOf(trackerEntities.getRawDataUnchecked(), trackerEntities.size(), Entity[].class));
-        ReadOnlyWorkers.run((scout.entities.length + BATCH - 1) / BATCH, ParallelEntityTracking.threads, scout::scout);
+        ReadOnlyWorkers.run(scouts, ParallelEntityTracking.threads);
         outdated = false;
         applying = true;
-        return scout;
     }
 
-    public static void finish() {
+    private static ReferenceList<Entity> trackerEntities(final ServerLevel level) {
+        return ((ServerEntityLookup) level.moonrise$getEntityLookup()).trackerEntities;
+    }
+
+    public static void finish(final List<ServerLevel> levels) {
         applying = false;
+        for (final ServerLevel level : levels) level.getChunkSource().chunkMap.mshl$trackerScout = null;
+    }
+
+    @Override
+    public int batches() {
+        return (this.entities.length + BATCH - 1) / BATCH;
     }
 
     /** Plugins may move entities from events while the tracker runs. The answers for the entities that are left are then not used. */
@@ -69,7 +90,8 @@ public final class TrackerScout {
         return object.getClass().getClassLoader() != TrackerScout.class.getClassLoader();
     }
 
-    private void scout(final int batch) {
+    @Override
+    public void run(final int batch) {
         for (int i = batch * BATCH, end = Math.min(this.entities.length, i + BATCH); i < end; i++) {
             final Entity entity = this.entities[i];
             try {

@@ -20,6 +20,7 @@ function join (i) {
   })
   client.on('chunk_batch_finished', () => client.write('chunk_batch_received', { chunksPerTick: 64 }))
   client.on('map_chunk', p => { chunks++; bot.chunks.add(p.x + ',' + p.z) })
+  client.on('respawn', () => bot.chunks.clear())
   client.on('unload_chunk', p => bot.chunks.delete(p.chunkX + ',' + p.chunkZ))
   client.on('kick_disconnect', p => console.log('KICK', i, JSON.stringify(p)))
   client.on('disconnect', p => console.log('KICK', i, JSON.stringify(p)))
@@ -39,7 +40,7 @@ setInterval(() => {
       const d = Math.hypot(x, z) || 1
       x += x / d * b.t; z += z / d * b.t
     } else { // 초당 5.6블록으로 원을 그리며 이동
-      const r = /^(farm|factory)/.test(scene) ? 6 : 40
+      const r = /farm|factory/.test(scene) ? 6 : 40
       const a = b.t * 0.28 / r
       x += Math.cos(a) * r - r; z += Math.sin(a) * r
     }

@@ -86,6 +86,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
             case "crowd" -> crowd(world);
             case "fight" -> fight(world);
             case "fly" -> fly(world);
+            case "worlds" -> createWorlds(args.length > 1);
             case "scene" -> scene(world, args[1]);
             case "start" -> {
                 count = 0; loaded.set(0); generated.set(0);
@@ -178,7 +179,45 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
     }
 
     /** 지역별로 스레드를 나누는 서버에서도 같은 코드가 돌도록 지역 스케줄러를 사용합니다. Paper와 MSHL에서는 메인 스레드에서 실행됩니다. */
+    private final List<World> worlds = new ArrayList<>();
+
+    /**
+     * 지형이 같은 월드 네 개를 만듭니다. worldfarms와 worldfarm 장면은 봇과 몹을 네 월드에 똑같이 나눕니다.
+     * "bench worlds gen"은 청크까지 미리 만듭니다. 만든 월드를 복사해 두고 비교할 서버마다 똑같이 씁니다.
+     */
+    private void createWorlds(boolean generate) {
+        for (int i = 1; i <= 4; i++) {
+            World world = new org.bukkit.WorldCreator("bench" + i).seed(7).createWorld();
+            world.setTime(6000);
+            worlds.add(world);
+        }
+        if (!generate) return;
+        List<java.util.concurrent.CompletableFuture<Chunk>> all = new ArrayList<>();
+        for (World world : worlds) for (int x = -45; x <= 45; x++) for (int z = -14; z <= 14; z++) all.add(world.getChunkAtAsync(x, z));
+        java.util.concurrent.CompletableFuture.allOf(all.toArray(java.util.concurrent.CompletableFuture[]::new))
+            .thenRun(() -> getLogger().info("WORLDS " + worlds.size() + " chunks=" + all.size()));
+    }
+
+    private void worldScene(String name) {
+        List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
+        players.sort(Comparator.comparing(Player::getName));
+        boolean spread = name.equals("worldfarms");
+        for (int i = 0; i < players.size(); i++) {
+            double angle = Math.PI * 2 * i / players.size();
+            players.get(i).teleportAsync(new Location(worlds.get(i % worlds.size()), spread ? (i / worlds.size() - 2) * SPACING : Math.cos(angle) * 6, 206, spread ? 0 : Math.sin(angle) * 6));
+        }
+        getLogger().info("SCENE " + name + " players=" + players.size());
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            for (World world : worlds) {
+                for (Entity entity : world.getEntities()) if (!(entity instanceof Player)) entity.remove();
+                if (spread) for (int i = -2; i <= 2; i++) buildFarm(world, i * SPACING, 0, 7, 50);
+                else buildFarm(world, 0, 0, 14, 250);
+            }
+        }, 60L);
+    }
+
     private void scene(World world, String name) {
+        if (name.startsWith("world")) { worldScene(name); return; }
         for (Chunk chunk : world.getLoadedChunks())
             Bukkit.getRegionScheduler().execute(this, world, chunk.getX(), chunk.getZ(), () -> {
                 for (Entity entity : chunk.getEntities()) if (!(entity instanceof Player)) entity.remove();
@@ -188,7 +227,8 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         for (int i = 0; i < players.size(); i++) {
             double angle = Math.PI * 2 * i / players.size();
             Location to = switch (name) {
-                case "roam", "farms", "factory" -> new Location(world, (i % 5 - 2) * SPACING, name.equals("roam") ? 160 : 206, (i / 5 - 1.5) * SPACING);
+                case "roam", "farms", "factory", "growth" -> new Location(world, (i % 5 - 2) * SPACING, name.equals("roam") || name.equals("growth") ? 160 : 206, (i / 5 - 1.5) * SPACING);
+                case "flip" -> new Location(world, i % 5 - 2, 222, i / 5 - 2);
                 case "farm" -> new Location(world, Math.cos(angle) * 10, 206, Math.sin(angle) * 10);
                 default -> new Location(world, Math.cos(angle) * 3000, 160, Math.sin(angle) * 3000);
             };
@@ -197,6 +237,8 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         getLogger().info("SCENE " + name + " players=" + players.size());
         // 도착한 곳의 청크가 준비된 뒤에 농장을 만듭니다.
         Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> {
+            if (name.equals("growth")) new Growth(this, world).start();
+            if (name.equals("flip")) new Flip(this, world).start();
             if (name.equals("farm")) buildFarm(world, 0, 0, 24, 1000);
             if (name.equals("factory"))
                 for (int i = 0; i < 20; i++) buildFactory(world, (i % 5 - 2) * SPACING, (int) ((i / 5 - 1.5) * SPACING));
@@ -351,7 +393,7 @@ public final class BenchPlugin extends JavaPlugin implements Listener {
         getLogger().info(String.format(Locale.ROOT,
             "RESULT {\"scene\":\"%s\",\"seconds\":%.1f,\"tps\":%.2f,\"mspt_avg\":%.2f,\"mspt_p50\":%.2f,\"mspt_p95\":%.2f,\"mspt_p99\":%.2f,\"mspt_max\":%.2f,\"over50\":%d,\"chunks_loaded\":%d,\"chunks_generated\":%d,\"cpu_cores\":%.2f,\"entities\":%d,\"players\":%d}",
             name, seconds, count / seconds, avg, at(t, .5), at(t, .95), at(t, .99), at(t, 1), Arrays.stream(t).filter(v -> v > 50).count(), loaded.get(), generated.get(), cores,
-            world.getEntityCount(), Bukkit.getOnlinePlayers().size()));
+            Bukkit.getWorlds().stream().mapToInt(World::getEntityCount).sum(), Bukkit.getOnlinePlayers().size()));
     }
 
     private static double at(double[] sorted, double q) {
