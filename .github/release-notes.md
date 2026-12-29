@@ -5,7 +5,26 @@ Minecraft 1.21.11용 MSHL **시험판**입니다. Bukkit·Spigot·Paper 플러�
 - MSHL에서 쓰던 월드를 Paper로 되돌리는 것은 시험하지 않았습니다. 되돌릴 때는 백업을 사용하는 것이 안전합니다.
 - Citizens는 시험하지 못했습니다. NPC를 일부 플레이어에게만 보여 주는 플러그인은 Paper와 다르게 동작할 수 있습니다.
 
-## 빌드 19 이후 바뀐 점
+## 빌드 24 이후 바뀐 점
+**새 청크를 더 빨리 만듭니다.** 서버가 한가할 때 청크 작업 스레드를 코어의 4분의 3까지 씁니다. 바쁠 때는 전처럼 줄입니다. 새 청크 900개를 만드는 시간입니다(코어 4개, 기본 설정).
+
+| Paper | Leaf | MSHL 빌드 24 | 스레드를 늘린 뒤 |
+|---|---|---|---|
+| 31.0초 | 27.8초 | 14.3초 | 10.8초 |
+
+작업 스레드를 더 쓴 효과이며, Paper와 Leaf도 `worker-threads`를 늘리면 빨라집니다. 대신 새 지역을 탐험하는 동안의 틱은 Paper보다 깁니다. 틱이 더 중요하면 `config/paper-global.yml`의 `worker-threads`에 1이나 2를 적으면 됩니다.
+
+**CPU가 모자랄 때 메인 스레드가 먼저 CPU를 씁니다(리눅스).** 청크를 만드는 동안 틱이 덜 길어집니다. 5명이 새 지역을 탐험할 때 평균 틱이 5.6ms에서 4.5ms로 줄었습니다(3번 평균). `config/mshl.yml`의 `async.low-priority-chunk-workers`에서 끌 수 있습니다.
+
+아래는 기본으로 꺼져 있는 멀티스레드 기능을 켰을 때의 변경입니다.
+- **월드가 여러 개일 때 빨라졌습니다.** 모든 월드의 일을 한 번에 모아 여러 스레드로 나눕니다. 월드 4개에 몹을 250마리씩 모은 장면에서 평균 틱이 27.5ms에서 14.4ms로 줄었습니다(2번 평균). 멀티스레드를 모두 켠 Leaf는 12.8ms로 아직 더 빠릅니다.
+- **월드끼리 처리하는 순서가 Paper와 달라집니다.** 한 월드 안의 순서는 그대로입니다.
+- **`parallel-random-ticks` 기능을 추가했습니다.** 아래의 "켜 볼 수 있는 기능"에 설명이 있습니다.
+- **스레드 문제를 고쳤습니다.** 플러그인이 처리 중인 몹을 먼 곳으로 옮기면 두 스레드가 같은 몹을 건드릴 수 있었습니다. `region-ticking`을 켠 서버는 이 빌드로 바꾸는 것이 좋습니다.
+- **몹 생성이 한 번 빠질 수 있던 문제를 고쳤습니다.** `parallel-mob-spawning`을 켠 상태에서 플러그인이 몹 생성 이벤트 안에서 블록을 바꾸면 드물게 일어났습니다.
+- `threads`를 0으로 두면 쓰는 스레드가 코어의 절반에서 코어 수보다 하나 적은 수로 늘었습니다.
+
+## 빌드 19에서 빌드 24까지 바뀐 점
 **느린 틱을 고쳤습니다.** 플레이어가 흩어져 이동할 때 가끔 틱이 길어지던 문제입니다. 청크 작업 스레드를 Paper보다 많이 써서 메인 스레드가 밀리던 것이 원인입니다. 이제 서버가 바쁘면 Paper와 같은 수로 줄이고, 한가하면 다시 늘립니다. `worker-threads`에 숫자를 직접 적은 서버에서는 그 값을 그대로 씁니다.
 
 | 봇 20명 이동, 3번 평균 | Paper | MSHL 기본 설정 |
@@ -47,12 +66,15 @@ java -Xms4G -Xmx4G -jar 받은파일.jar nogui
     enabled: true
   parallel-entity-tracking:
     enabled: true
+  parallel-random-ticks:
+    enabled: true
   region-ticking:
     enabled: true
 ```
 
 - **`parallel-mob-spawning`:** 몹이 나올 자리를 여러 스레드에서 미리 찾습니다. 몹이 생성되는 결과는 바꾸지 않습니다.
 - **`parallel-entity-tracking`:** 누구에게 어떤 엔티티를 보여 줄지 여러 스레드에서 확인합니다. 보이는 결과와 플러그인 이벤트의 순서는 바꾸지 않습니다. 봇 200명 시험에서 평균은 조금 낮았지만 **빨라졌다고 말할 근거는 부족합니다.**
+- **`parallel-random-ticks`:** 작물이 자라거나 잔디가 번질 자리를 여러 스레드에서 고릅니다. 자라는 속도는 바닐라와 같습니다. 이 기능만 따로 켜고 빨라지는지는 재지 않았습니다.
 - **`region-ticking` (실험 기능):** 서로 떨어진 구역의 몹을 여러 스레드에서 동시에 처리합니다. 플러그인 이벤트는 메인 스레드에서만 처리합니다. 몹을 처리하는 순서가 Paper와 다릅니다. **백업한 시험 서버에서만 켜야 합니다.**
 - 구역 모드는 몹이 여러 곳에 흩어진 서버에 맞습니다. 몹이 한곳에 모이거나 플러그인이 몹 이벤트를 많이 들으면 빨라지지 않거나 조금 느려질 수 있습니다.
 
@@ -72,7 +94,7 @@ java -Xms4G -Xmx4G -jar 받은파일.jar nogui
 | 한곳에 모여 싸움 | 69.9ms | 56.3ms | 55.9ms | 53.8ms |
 
 ## 확인한 내용
-- 플러그인 9개(EssentialsX, LuckPerms, Vault, WorldEdit, WorldGuard, CoreProtect, ProtocolLib, PlaceholderAPI, Multiverse-Core)를 접속한 봇으로 써 보았고 Paper와 결과가 같았습니다. 자세한 내용은 `docs/compatibility.md`에 있습니다.
+- 플러그인 9개(EssentialsX, LuckPerms, Vault, WorldEdit, WorldGuard, CoreProtect, ProtocolLib, PlaceholderAPI, Multiverse-Core)를 접속한 봇으로 써 보았고 Paper와 결과가 같았습니다. 이 빌드의 코드로도 기본 설정과 멀티스레드 기능 네 개를 모두 켠 설정에서 검사 34개를 통과했습니다. 자세한 내용은 `docs/compatibility.md`에 있습니다.
 - 봇 100명이 움직이는 시험에서 위치 표시줄 개선을 켜면 TPS 20.0, 끄면 10.4였습니다. 측정 환경과 Paper 비교는 `docs/benchmark.md`에 있습니다.
 
 ## 라이선스
