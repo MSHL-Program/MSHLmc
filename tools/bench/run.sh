@@ -12,6 +12,7 @@ cp "$JAR" server.jar; cp "$PLUGIN" plugins/MshlBench.jar; echo eula=true > eula.
 [ -d "$BASE" ] && cp -r "$BASE" world
 cat > server.properties <<P
 online-mode=false
+white-list=false
 server-ip=127.0.0.1
 server-port=$PORT
 level-seed=mshl

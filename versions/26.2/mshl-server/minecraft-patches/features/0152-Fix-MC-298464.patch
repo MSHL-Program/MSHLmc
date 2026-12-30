@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: hayanesuru <hayanesuru@outlook.jp>
+Date: Sun, 13 Jul 2025 19:40:10 +0900
+Subject: [PATCH] Fix MC-298464
+
+Related MC issue: https://bugs.mojang.com/browse/MC/issues/MC-298464
+
+Co-authored-by: HaHaWTH <102713261+HaHaWTH@users.noreply.github.com>
+
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index 3a4db17b58081697d2f604dc0581f43aa5dd9e47..bb50c2d4893e9948bb49a73b342bc0f9e661a654 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -776,6 +776,7 @@ public void remove(final Entity.RemovalReason reason, org.bukkit.event.entity.En
+ 
+         super.remove(reason, eventCause); // CraftBukkit
+         this.brain.clearMemories();
++        this.combatTracker.resetCombatState(); // Leaf - Fix MC-298464
+     }
+ 
+     @Override

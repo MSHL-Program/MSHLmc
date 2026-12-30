@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 16:19:09 +0000
+Subject: [PATCH] MSHL: Rebrand
+
+# Conflicts:
+#	net/minecraft/world/damagesource/DamageSource.java
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index f3e11a3e550b0898b8126df34ecd4a371437fa96..5385c7b6600bbca08fc356a2c829f21d37695424 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -339,7 +339,7 @@ public static <S extends MinecraftServer> S spin(final Function<Thread, S> facto
+     public static final long SERVER_INIT = System.nanoTime(); // Paper - Lag compensation
+     public boolean lagging = false; // Purpur - Lagging threshold
+     protected boolean upnp = false; // Purpur - UPnP Port Forwarding
+-    public gg.pufferfish.pufferfish.util.AsyncExecutor mobSpawnExecutor = new gg.pufferfish.pufferfish.util.AsyncExecutor("Leaf Async Mob Spawn Thread"); // Pufferfish - optimize mob spawning // Leaf - Fix Pufferfish and Purpur patches - Unify thread name
++    public gg.pufferfish.pufferfish.util.AsyncExecutor mobSpawnExecutor = new gg.pufferfish.pufferfish.util.AsyncExecutor("MSHL Async Mob Spawn Thread"); // Pufferfish - optimize mob spawning // Leaf - Fix Pufferfish and Purpur patches - Unify thread name
+     public java.util.concurrent.Semaphore serverLevelTickingSemaphore = null; // Leaf - SparklyPaper - parallel world ticking
+     // Paper start - improve tick loop
+     public final ca.spottedleaf.common.time.TickData tickTimes1s  = new ca.spottedleaf.common.time.TickData(java.util.concurrent.TimeUnit.SECONDS.toNanos(1L));
+diff --git a/net/minecraft/server/commands/DebugCommand.java b/net/minecraft/server/commands/DebugCommand.java
+index e543a4bfd67b2a2ed4ed06285525f21587670f05..698c2a026cba306f7618d53389559dfd4da27c0c 100644
+--- a/net/minecraft/server/commands/DebugCommand.java
++++ b/net/minecraft/server/commands/DebugCommand.java
+@@ -107,7 +107,7 @@ public static boolean showRemovalWarning(final CommandSourceStack source, final
+             net.kyori.adventure.text.minimessage.MiniMessage mm = net.kyori.adventure.text.minimessage.MiniMessage.miniMessage();
+ 
+             source.getSender().sendMessage(mm.deserialize("<gold>/" + command + " command is unavailable, since Minecraft's vanilla profiler has been disabled."));
+-            source.getSender().sendMessage(mm.deserialize("<gold>Please use <click:suggest_command:'/spark'><grey>/spark</grey></click> instead, or check Leaf docs for more information:"));
++            source.getSender().sendMessage(mm.deserialize("<gold>Please use <click:suggest_command:'/spark'><grey>/spark</grey></click> instead, or check Paper docs for more information:"));
+             source.getSender().sendMessage(mm.deserialize("<gold><click:open_url:'" + org.dreeam.leaf.util.LeafConstants.DISABLE_VANILLA_PROFILER_DOCS_URL + "'>" + org.dreeam.leaf.util.LeafConstants.DISABLE_VANILLA_PROFILER_DOCS_URL + "</click>"));
+ 
+             return true;
+diff --git a/net/minecraft/world/damagesource/DamageSource.java b/net/minecraft/world/damagesource/DamageSource.java
+index f0caa3bbfbe606990afc16924b27b4ff692cc963..b1f965eb117f19a620336edd962a72dc17c68d04 100644
+--- a/net/minecraft/world/damagesource/DamageSource.java
++++ b/net/minecraft/world/damagesource/DamageSource.java
+@@ -73,7 +73,7 @@ public DamageSource eventEntityDamager(final Entity entity) {
+         }
+ 
+         if (this.directEntity != null) {
+-            throw new IllegalStateException("Cannot set an event damager when another direct entity is already set (if you think this is a Leaf bug, please report it at https://github.com/Winds-Studio/Leaf/issues)"); // Leaf - Rebrand
++            throw new IllegalStateException("Cannot set an event damager when a direct entity is already set (if you think this is a MSHL bug, please report it at https://github.com/MSHL-Program/MSHLmc/issues)"); // Leaf - Rebrand
+         }
+         final DamageSource damageSource = this.copy();
+         damageSource.eventEntityDamager = entity;
+diff --git a/net/minecraft/world/level/chunk/storage/RegionFileStorage.java b/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
+index 26f63f430e7a896a8bc5cddf6e2d2a06547eb435..a98a3de8f4506c59d497faa9030c066f8587883c 100644
+--- a/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
++++ b/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
+@@ -327,7 +327,7 @@ public RegionFileStorage(final RegionStorageInfo info, final Path folder, final
+ 
+     // Paper start
+     private static void printOversizedLog(String msg, Path file, int x, int z) {
+-        LOGGER.error("{} ({} - {},{}) Go clean it up to remove this message. /minecraft:tp {} 128 {} - DO NOT REPORT THIS TO PAPER OR LEAF - You may ask for help on Discord, but do not file an issue. These error messages can not be removed. - If you think this is a Leaf bug, please report it at https://github.com/Winds-Studio/Leaf/issues", msg, file.toString().replaceAll(".+[\\\\/]", ""), x, z, x << 4, z << 4); // Leaf - Rebrand
++        LOGGER.error("{} ({} - {},{}) Go clean it up to remove this message. /minecraft:tp {} 128 {} - DO NOT REPORT THIS TO PAPER - You may ask for help on Discord, but do not file an issue. These error messages can not be removed. - If you think this is a Leaf bug, please report it at https://github.com/Winds-Studio/Leaf/issues", msg, file.toString().replaceAll(".+[\\\\/]", ""), x, z, x << 4, z << 4); // Leaf - Rebrand
+     }
+ 
+     private static CompoundTag readOversizedChunk(abomination.IRegionFile regionfile, ChunkPos chunkCoordinate) throws IOException { // Luminol - Configurable region file format
+diff --git a/net/minecraft/world/level/storage/PlayerDataStorage.java b/net/minecraft/world/level/storage/PlayerDataStorage.java
+index 68e63a5ee014d87c503858cc1a1ca63c9d4904c0..a07eee281dd42d802b7f2ba6ebfc504a61075f20 100644
+--- a/net/minecraft/world/level/storage/PlayerDataStorage.java
++++ b/net/minecraft/world/level/storage/PlayerDataStorage.java
+@@ -97,7 +97,7 @@ private void lockFor(final java.util.UUID uniqueId, final String playerName) {
+                 String threadDump = "";
+                 var threadMXBean = java.lang.management.ManagementFactory.getThreadMXBean();
+                 for (var threadInfo : threadMXBean.dumpAllThreads(true, true)) {
+-                    if (threadInfo.getThreadName().equals("Leaf IO Thread")) { // TODO: We should use instanceOf here
++                    if (threadInfo.getThreadName().equals("MSHL IO Thread")) { // TODO: We should use instanceOf here
+                         threadDump = threadInfo.toString();
+                         break;
+                     }

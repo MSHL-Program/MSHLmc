@@ -1,4 +1,5 @@
 // 측정용 봇입니다. 물리 계산 없이 이동 패킷만 보냅니다.
+// MC=26.1처럼 다른 버전으로 접속할 수 있습니다(기본 1.21.11).
 // 사용법: node bots.js 포트 봇수   (표준 입력으로 roam, farm, farms, factory, explore, quit을 받습니다)
 const mc = require('minecraft-protocol')
 const [port, count] = process.argv.slice(2).map(Number)
@@ -7,7 +8,7 @@ let chunks = 0
 const bots = []
 
 function join (i) {
-  const client = mc.createClient({ host: '127.0.0.1', port, username: 'Bot' + String(i).padStart(2, '0'), version: '1.21.11', auth: 'offline' })
+  const client = mc.createClient({ host: '127.0.0.1', port, username: 'Bot' + String(i).padStart(2, '0'), version: process.env.MC || '1.21.11', auth: 'offline' })
   const bot = { client, pos: null, home: null, t: 0, chunks: new Set() }
   client.on('position', p => {
     const f = p.flags || {}

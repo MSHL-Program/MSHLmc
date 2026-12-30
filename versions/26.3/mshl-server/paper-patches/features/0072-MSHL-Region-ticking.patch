@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 02:06:15 +0000
+Subject: [PATCH] MSHL: Region ticking
+
+
+diff --git a/src/main/java/ca/spottedleaf/moonrise/common/misc/Delayed26WayDistancePropagator3D.java b/src/main/java/ca/spottedleaf/moonrise/common/misc/Delayed26WayDistancePropagator3D.java
+index 460e27ab0506c83a28934800ee74ee886d4b025e..dfc20a3f33872d0a54ce93b7a57922bad8123b90 100644
+--- a/src/main/java/ca/spottedleaf/moonrise/common/misc/Delayed26WayDistancePropagator3D.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/misc/Delayed26WayDistancePropagator3D.java
+@@ -116,6 +116,12 @@ public final class Delayed26WayDistancePropagator3D {
+         this.levelRemoveWorkQueueBitset |= (1L << level);
+     }
+ 
++    // MSHL start - Region ticking
++    public final boolean mshl$hasUpdates() {
++        return !this.updatedSources.isEmpty();
++    }
++    // MSHL end - Region ticking
++
+     public boolean propagateUpdates() {
+         if (this.updatedSources.isEmpty()) {
+             return false;
+diff --git a/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java b/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java
+index 1dbd389ee4bf6b077ac11ce07459347440f3885e..5681e7e86c795a328b1c4e3b7912666f39beb3bb 100644
+--- a/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/util/TickThread.java
+@@ -25,6 +25,7 @@ public class TickThread extends Thread {
+      */
+     @Deprecated
+     public static void ensureTickThread(final String reason) {
++        if (kr.maeshil.mshl.region.RegionTicker.TRACE) kr.maeshil.mshl.region.RegionTicker.trace(reason); // MSHL - Region ticking
+         if (!isTickThread()) {
+             LOGGER.error("Thread failed main thread check: " + reason + ", context=" + getThreadContext(), new Throwable());
+             if (HARD_THROW) // Leaf - SparklyPaper - parallel world ticking
+@@ -33,6 +34,7 @@ public class TickThread extends Thread {
+     }
+ 
+     public static void ensureTickThread(final Level world, final BlockPos pos, final String reason) {
++        if (kr.maeshil.mshl.region.RegionTicker.TRACE) kr.maeshil.mshl.region.RegionTicker.trace(reason); // MSHL - Region ticking
+         if (!isTickThreadFor(world, pos)) {
+             final String ex = "Thread failed main thread check: " +
+                                reason + ", context=" + getThreadContext() + ", world=" + WorldUtil.getWorldName(world) + ", block_pos=" + pos;
+@@ -41,6 +43,7 @@ public class TickThread extends Thread {
+     }
+ 
+     public static void ensureTickThread(final Level world, final BlockPos pos, final int blockRadius, final String reason) {
++        if (kr.maeshil.mshl.region.RegionTicker.TRACE) kr.maeshil.mshl.region.RegionTicker.trace(reason); // MSHL - Region ticking
+         if (!isTickThreadFor(world, pos, blockRadius)) {
+             final String ex = "Thread failed main thread check: " +
+                 reason + ", context=" + getThreadContext() + ", world=" + WorldUtil.getWorldName(world) + ", block_pos=" + pos + ", block_radius=" + blockRadius;
+@@ -49,6 +52,7 @@ public class TickThread extends Thread {
+     }
+ 
+     public static void ensureTickThread(final Level world, final ChunkPos pos, final String reason) {
++        if (kr.maeshil.mshl.region.RegionTicker.TRACE) kr.maeshil.mshl.region.RegionTicker.trace(reason); // MSHL - Region ticking
+         if (!isTickThreadFor(world, pos)) {
+             final String ex = "Thread failed main thread check: " +
+                 reason + ", context=" + getThreadContext() + ", world=" + WorldUtil.getWorldName(world) + ", chunk_pos=" + pos;
+@@ -57,6 +61,7 @@ public class TickThread extends Thread {
+     }
+ 
+     public static void ensureTickThread(final Level world, final int chunkX, final int chunkZ, final String reason) {
++        if (kr.maeshil.mshl.region.RegionTicker.TRACE) kr.maeshil.mshl.region.RegionTicker.trace(reason); // MSHL - Region ticking
+         if (!isTickThreadFor(world, chunkX, chunkZ)) {
+             final String ex = "Thread failed main thread check: " +
+                 reason + ", context=" + getThreadContext() + ", world=" + WorldUtil.getWorldName(world) + ", chunk_pos=" + new ChunkPos(chunkX, chunkZ);
+@@ -65,6 +70,7 @@ public class TickThread extends Thread {
+     }
+ 
+     public static void ensureTickThread(final Entity entity, final String reason) {
++        if (kr.maeshil.mshl.region.RegionTicker.TRACE) kr.maeshil.mshl.region.RegionTicker.trace(reason); // MSHL - Region ticking
+         if (!isTickThreadFor(entity)) {
+             final String ex = "Thread failed main thread check: " +
+                 reason + ", context=" + getThreadContext() + ", entity=" + EntityUtil.dumpEntity(entity);
+@@ -73,6 +79,7 @@ public class TickThread extends Thread {
+     }
+ 
+     public static void ensureTickThread(final Level world, final AABB aabb, final String reason) {
++        if (kr.maeshil.mshl.region.RegionTicker.TRACE) kr.maeshil.mshl.region.RegionTicker.trace(reason); // MSHL - Region ticking
+         if (!isTickThreadFor(world, aabb)) {
+             final String ex = "Thread failed main thread check: " +
+                 reason + ", context=" + getThreadContext() + ", world=" + WorldUtil.getWorldName(world) + ", aabb=" + aabb;
+@@ -81,6 +88,7 @@ public class TickThread extends Thread {
+     }
+ 
+     public static void ensureTickThread(final Level world, final double blockX, final double blockZ, final String reason) {
++        if (kr.maeshil.mshl.region.RegionTicker.TRACE) kr.maeshil.mshl.region.RegionTicker.trace(reason); // MSHL - Region ticking
+         if (!isTickThreadFor(world, blockX, blockZ)) {
+             final String ex = "Thread failed main thread check: " +
+                 reason + ", context=" + getThreadContext() + ", world=" + WorldUtil.getWorldName(world) + ", block_pos=" + new Vec3(blockX, 0.0, blockZ);
+@@ -106,6 +114,7 @@ public class TickThread extends Thread {
+     // This is an additional method to check if the tick thread is bound to a specific world because, by default, Paper's isTickThread methods do not provide this information
+     // Because we only tick worlds in parallel (instead of regions), we can use this for our checks
+     public static void ensureTickThread(final net.minecraft.server.level.ServerLevel world, final String reason) {
++        if (kr.maeshil.mshl.region.RegionTicker.TRACE) kr.maeshil.mshl.region.RegionTicker.trace(reason); // MSHL - Region ticking
+         if (!isTickThreadFor(world)) {
+             final String threadInfo = "Thread failed main thread check: " + reason + ", context=" + getThreadContext() + ", world=" + WorldUtil.getWorldName(world) + " - " + getTickThreadInformation(world.getServer());
+             reportThreadCheckFailure(threadInfo);
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+index cab1755b569c97a1bb909ec19f585e50fc4f002c..ac936c93ac5f2e9ddbb3d9501a249767bc4019b1 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -39,6 +39,7 @@ class PaperEventManager {
+         RegisteredListener[] listeners = event.getHandlers().getRegisteredListeners();
+         if (listeners.length == 0) return;
+         // Leaf end - Skip event if no listeners
++        if (!event.isAsynchronous() && kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("event " + event.getEventName(), () -> this.callEvent(event)); return; } // MSHL - Region ticking
+         if (event.isAsynchronous() && this.server.isPrimaryThread()) {
+             throw new IllegalStateException(event.getEventName() + " may only be triggered asynchronously.");
+         } else if (!event.isAsynchronous() && !this.server.isPrimaryThread() && !this.server.isStopping()) {

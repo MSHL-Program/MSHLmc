@@ -1,0 +1,18 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 06:52:28 +0000
+Subject: [PATCH] MSHL: Use fewer chunk worker threads while ticks are slow
+
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 348084a013cca140484990051e6c37f2770ed5cf..3e921009e2ffc1cd7976c8a6950c9ae5b3e98db3 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1764,6 +1764,7 @@ protected void tickServer(final BooleanSupplier haveTime) {
+         this.aggregatedTickTimesNanos = this.aggregatedTickTimesNanos - this.tickTimesNanos[tickIndex];
+         this.aggregatedTickTimesNanos += tickTime;
+         this.tickTimesNanos[tickIndex] = tickTime;
++        if (this.tickCount % 20 == 0) ca.spottedleaf.moonrise.common.util.MoonriseCommon.balanceWorkerThreads(this.aggregatedTickTimesNanos / 100L); // MSHL - Use fewer chunk worker threads while ticks are slow
+         this.smoothedTickTimeMillis = this.smoothedTickTimeMillis * 0.8F + (float)tickTime / (float)TimeUtil.NANOSECONDS_PER_MILLISECOND * 0.19999999F;
+         this.logTickMethodTime(nano);
+         profiler.pop();

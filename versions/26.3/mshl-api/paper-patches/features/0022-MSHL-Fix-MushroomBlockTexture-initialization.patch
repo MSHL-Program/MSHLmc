@@ -1,0 +1,19 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 16:19:09 +0000
+Subject: [PATCH] MSHL: Fix MushroomBlockTexture initialization
+
+
+diff --git a/src/main/java/org/bukkit/material/types/MushroomBlockTexture.java b/src/main/java/org/bukkit/material/types/MushroomBlockTexture.java
+index 6db757905e4b1dbe90c95d78256121510017aeea..e1efc74aeaa9a6d3490311a141edb71d66dbe392 100644
+--- a/src/main/java/org/bukkit/material/types/MushroomBlockTexture.java
++++ b/src/main/java/org/bukkit/material/types/MushroomBlockTexture.java
+@@ -68,7 +68,7 @@ public enum MushroomBlockTexture {
+     ALL_STEM(15, null);
+     // Leaf start - Replace data maps with optimized collection
+     private static final it.unimi.dsi.fastutil.bytes.Byte2ReferenceMap<MushroomBlockTexture> BY_DATA = new it.unimi.dsi.fastutil.bytes.Byte2ReferenceOpenHashMap<>();
+-    private static final Map<@Nullable BlockFace, MushroomBlockTexture> BY_BLOCKFACE = new java.util.EnumMap<>(BlockFace.class);
++    private static final Map<@Nullable BlockFace, MushroomBlockTexture> BY_BLOCKFACE = new java.util.HashMap<>(); // MSHL - null 키가 있어 EnumMap을 쓰면 클래스 초기화가 실패합니다
+     // Leaf end - Replace data maps with optimized collection
+     private final Byte data;
+     private final @Nullable BlockFace capFace;

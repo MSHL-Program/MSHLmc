@@ -7,7 +7,6 @@ plugins {
 }
 
 val paperMavenPublicUrl = "https://repo.papermc.io/repository/maven-public/"
-val leafMavenPublicUrl = "https://maven.leafmc.one/snapshots/"
 
 subprojects {
     apply(plugin = "java-library")
@@ -22,7 +21,9 @@ subprojects {
     repositories {
         mavenCentral()
         maven(paperMavenPublicUrl)
-        maven(leafMavenPublicUrl)
+        maven(rootDir.resolve("libs/maven")) { // libs/README.md
+            content { includeGroup("com.github.thatsmusic99") }
+        }
     }
 
     tasks.withType<JavaCompile>().configureEach {

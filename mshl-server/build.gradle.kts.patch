@@ -1,10 +1,9 @@
 --- a/paper-server/build.gradle.kts
 +++ b/paper-server/build.gradle.kts
-@@ -12,16 +_,30 @@
+@@ -12,16 +_,29 @@
  }
  
  val paperMavenPublicUrl = "https://repo.papermc.io/repository/maven-public/"
-+val leafMavenPublicUrl = "https://maven.leafmc.one/snapshots/" // Leaf - project setup - Add publish repo
  
  dependencies {
      mache("io.papermc:mache:1.21.11+build.1")
@@ -31,14 +30,6 @@
      spigot {
          enabled = true
          buildDataRef = "17f77cee7117ab9d6175f088ae8962bfd04e61a9"
-@@ -49,6 +_,7 @@
-     libraryRepositories.addAll(
-         "https://repo.maven.apache.org/maven2/",
-         paperMavenPublicUrl,
-+        leafMavenPublicUrl // Leaf - project setup - Add publish repo
-     )
- }
- 
 @@ -104,7 +_,22 @@
      }
  }
@@ -155,8 +146,8 @@
 -    implementation("me.lucko:spark-api:0.1-20240720.200737-2")
 -    implementation("me.lucko:spark-paper:1.10.152")
 -}
-+    implementation("me.lucko:spark-api:0.1-dev-284ead8-SNAPSHOT")
-+    implementation("me.lucko:spark-paper:1.10-dev-284ead8-SNAPSHOT")
++    implementation("me.lucko:spark-api:0.1-20240720.200737-2")
++    implementation("me.lucko:spark-paper:1.10.152")
 +
 +    implementation("io.netty:netty-all:4.2.15.Final")
 +    // Leaf end - Bump Dependencies

@@ -8,7 +8,7 @@ let failed = 0
 
 function join (name) {
   return new Promise((resolve, reject) => {
-    const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: name, auth: 'offline', version: '1.21.11' })
+    const bot = mineflayer.createBot({ host: '127.0.0.1', port, username: name, auth: 'offline', version: process.env.MC || '1.21.11' })
     bot.log = []
     bot.on('message', (m, where) => bot.log.push(m.toString()))
     bot._client.on('action_bar', p => bot.log.push('BAR ' + JSON.stringify(p)))

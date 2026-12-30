@@ -1,7 +1,7 @@
 // 많은 인원을 흉내 내는 가벼운 봇입니다. 응답이 꼭 필요한 작은 패킷만 읽고, 압축된 큰 패킷은 풀지 않고 버립니다.
 // 사용법: node crowd.js 포트   (표준 입력: "join 100"은 총 100명까지 접속, "move"는 이동 시작, "stop", "quit")
 const net = require('net')
-const data = require('minecraft-data')('1.21.11')
+const data = require('minecraft-data')(process.env.MC || '1.21.11')
 const port = Number(process.argv[2])
 const ids = (state, dir) => Object.fromEntries(Object.entries(data.protocol[state][dir].types.packet[1][0].type[1].mappings).map(([k, v]) => [v, Number(k)]))
 const S2C = { login: ids('login', 'toClient'), configuration: ids('configuration', 'toClient'), play: ids('play', 'toClient') }
@@ -76,6 +76,8 @@ class Bot {
       pos = 0; const tp = readVar(b); const flags = b.readUInt32BE(pos + 56)
       const p = [0, 8, 16].map((o, k) => b.readDoubleBE(pos + o) + ((flags >> k) & 1 && this.home ? this.home[k] : 0))
       this.send('teleport_confirm', varint(tp))
+      const o = Buffer.alloc(33); p.forEach((v, k) => o.writeDoubleBE(v, k * 8))
+      this.send('position_look', o) // 게임도 순간이동을 받으면 바로 위치와 방향을 보냅니다.
       if (!this.home) { this.send('player_loaded'); console.log('JOINED', this.i) } else if (moving) corrections++
       this.home = p; this.at = p; this.t = 0
     }
@@ -104,6 +106,7 @@ class Bot {
     } else this.at = [this.home[0] + Math.cos(a) * r - r, this.home[1], this.home[2] + Math.sin(a) * r]
     this.at.forEach((v, k) => o.writeDoubleBE(v, k * 8))
     this.send('position', o)
+    this.send('tick_end') // 26.3부터는 이것이 없으면 다음 이동을 잘못된 이동으로 봅니다.
     if (fighting && this.t % 13 === this.i % 13) this.attack()
   }
 

@@ -1,0 +1,234 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 16:19:09 +0000
+Subject: [PATCH] MSHL: Strict thread guard
+
+
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+index 877a03efd60d6d63c36497af3a3d7ed951309108..cab1755b569c97a1bb909ec19f585e50fc4f002c 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -34,6 +34,7 @@ class PaperEventManager {
+ 
+     // SimplePluginManager
+     public void callEvent(@NotNull Event event) {
++        if (kr.maeshil.mshl.thread.ThreadGuard.STRICT && !event.isAsynchronous()) kr.maeshil.mshl.thread.ThreadGuard.check(event.getEventName()); // MSHL - 스레드 검사: 받는 플러그인이 없어도 확인합니다
+         // Leaf start - Skip event if no listeners
+         RegisteredListener[] listeners = event.getHandlers().getRegisteredListeners();
+         if (listeners.length == 0) return;
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftChunk.java b/src/main/java/org/bukkit/craftbukkit/CraftChunk.java
+index 5c8f0b5d2e59bca219da3cddd0db34ee4d51ba25..16a6d94f9b30c4db4334d71310dc4639d737d582 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftChunk.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftChunk.java
+@@ -117,6 +117,7 @@ public class CraftChunk implements Chunk {
+ 
+     @Override
+     public Entity[] getEntities() {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Chunk#getEntities"); // MSHL - 스레드 검사
+         return FeatureHooks.getChunkEntities(this.level, this.x, this.z); // Paper - chunk system
+     }
+ 
+@@ -127,6 +128,7 @@ public class CraftChunk implements Chunk {
+ 
+     @Override
+     public BlockState[] getTileEntities(boolean useSnapshot) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Chunk#getTileEntities"); // MSHL - 스레드 검사
+         if (!this.isLoaded()) {
+             this.getWorld().getChunkAt(this.x, this.z); // Transient load for this tick
+         }
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java b/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java
+index 124420f4adf0bd27e9b84b81f9d5e10eeab2d7e0..a06c41153115af58ad3e39decb51c950bcbaffd2 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftRegionAccessor.java
+@@ -178,6 +178,7 @@ public abstract class CraftRegionAccessor implements RegionAccessor {
+ 
+     @Override
+     public List<Entity> getEntities() {
++        kr.maeshil.mshl.thread.ThreadGuard.check("World#getEntities"); // MSHL - 스레드 검사
+         List<Entity> list = new ArrayList<>();
+ 
+         this.getNMSEntities().forEach(entity -> {
+@@ -194,6 +195,7 @@ public abstract class CraftRegionAccessor implements RegionAccessor {
+ 
+     @Override
+     public List<LivingEntity> getLivingEntities() {
++        kr.maeshil.mshl.thread.ThreadGuard.check("World#getLivingEntities"); // MSHL - 스레드 검사
+         List<LivingEntity> list = new ArrayList<>();
+ 
+         this.getNMSEntities().forEach(entity -> {
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
+index f2669a700d362167e590195c1032e08fd4dd5295..6c7b7338194307ec6a012110b665738f2850bdbf 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
+@@ -936,6 +936,7 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+     // Paper start
+     @Override
+     public boolean createExplosion(Entity source, Location loc, float power, boolean setFire, boolean breakBlocks, boolean excludeSourceFromDamage) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("World#createExplosion"); // MSHL - 스레드 검사
+         return this.createExplosion(loc.x(), loc.getY(), loc.getZ(), power, setFire, breakBlocks, source, e -> e.excludeSourceFromDamage = excludeSourceFromDamage);
+     }
+     // Paper end
+@@ -977,6 +978,7 @@ public class CraftWorld extends CraftRegionAccessor implements World {
+ 
+     @Override
+     public int getHighestBlockYAt(int x, int z, org.bukkit.HeightMap heightMap) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("World#getHighestBlockYAt"); // MSHL - 스레드 검사
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.world, x >> 4, z >> 4, "Cannot retrieve chunk asynchronously"); // Leaf - SparklyPaper - parallel world ticking (additional concurrency issues logs)
+         warnUnsafeChunk("getting a faraway chunk", x >> 4, z >> 4); // Paper
+         // Transient load for this tick
+diff --git a/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java b/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
+index 0533dde192777f4b55e2d79e51abc1c795b1de65..e4c7681a6749034ee5c0d9f69dd53985b2769122 100644
+--- a/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
++++ b/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
+@@ -102,6 +102,7 @@ public class CraftBlock implements Block {
+     // Leaf end - SparklyPaper - parallel world ticking
+ 
+     public net.minecraft.world.level.block.state.BlockState getBlockState() {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Block 읽기"); // MSHL - 스레드 검사
+         // Leaf start - SparklyPaper - parallel world ticking
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) {
+             this.checkStrictMode(STRICT_READ + "getBlockState");
+@@ -220,6 +221,7 @@ public class CraftBlock implements Block {
+ 
+     @Override
+     public void setBlockData(BlockData data, boolean applyPhysics) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Block#setBlockData"); // MSHL - 스레드 검사
+         Preconditions.checkArgument(data != null, "BlockData cannot be null");
+         this.setBlockState(((CraftBlockData) data).getState(), applyPhysics);
+     }
+@@ -370,6 +372,7 @@ public class CraftBlock implements Block {
+ 
+     @Override
+     public org.bukkit.block.BlockState getState(boolean useSnapshot) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Block#getState"); // MSHL - 스레드 검사
+         return CraftBlockStates.getBlockState(this, useSnapshot);
+     }
+ 
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
+index b24679ffff9aeca8b2fe396417218aae6e20079f..6027895b9ae8a31616e698c7a7fc0233291638df 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
+@@ -234,6 +234,7 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
+ 
+     @Override
+     public void setVelocity(Vector velocity) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Entity#setVelocity"); // MSHL - 스레드 검사
+         Preconditions.checkArgument(velocity != null, "velocity");
+         velocity.checkFinite();
+         // Paper start - Warn server owners when plugins try to set super high velocities
+@@ -330,6 +331,7 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
+ 
+     @Override
+     public boolean teleport(Location location, TeleportCause cause, TeleportFlag... flags) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Entity#teleport"); // MSHL - 스레드 검사
+         Preconditions.checkArgument(location != null, "location cannot be null");
+         Preconditions.checkArgument(location.getWorld() != null, "Target world cannot be null");
+         Preconditions.checkState(!this.entity.generation, "Cannot teleport entity to an other world during world generation");
+@@ -504,6 +506,7 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
+ 
+     @Override
+     public void remove() {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Entity#remove"); // MSHL - 스레드 검사
+         this.entity.pluginRemoved = true;
+         this.entity.discard(this.getHandle().generation ? null : EntityRemoveEvent.Cause.PLUGIN);
+     }
+@@ -567,6 +570,7 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
+ 
+     @Override
+     public boolean addPassenger(org.bukkit.entity.Entity passenger) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Entity#addPassenger"); // MSHL - 스레드 검사
+         Preconditions.checkArgument(passenger != null, "Entity passenger cannot be null");
+         Preconditions.checkArgument(!this.equals(passenger), "Entity cannot ride itself.");
+ 
+@@ -588,6 +592,7 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
+ 
+     @Override
+     public boolean eject() {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Entity#eject"); // MSHL - 스레드 검사
+         if (this.isEmpty()) {
+             return false;
+         }
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java
+index 978c719909168592e756352e11800cd1a710e7f0..b624831c763062a8466e771b0e22b55bbe4b0d6f 100644
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java
+@@ -126,6 +126,7 @@ public class CraftLivingEntity extends CraftEntity implements LivingEntity {
+ 
+     @Override
+     public void setHealth(double health) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("LivingEntity#setHealth"); // MSHL - 스레드 검사
+         health = (float) health;
+         // Paper start - Be more informative
+         Preconditions.checkArgument(health >= 0 && health <= this.getMaxHealth(),
+@@ -429,6 +430,7 @@ public class CraftLivingEntity extends CraftEntity implements LivingEntity {
+ 
+     @Override
+     public void damage(double amount, org.bukkit.damage.DamageSource damageSource) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("LivingEntity#damage"); // MSHL - 스레드 검사
+         Preconditions.checkArgument(damageSource != null, "damageSource cannot be null");
+ 
+         this.damage(amount, ((CraftDamageSource) damageSource).getHandle());
+@@ -533,6 +535,7 @@ public class CraftLivingEntity extends CraftEntity implements LivingEntity {
+ 
+     @Override
+     public void removePotionEffect(PotionEffectType type) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("LivingEntity#removePotionEffect"); // MSHL - 스레드 검사
+         this.getHandle().removeEffect(CraftPotionEffectType.bukkitToMinecraftHolder(type), EntityPotionEffectEvent.Cause.PLUGIN);
+     }
+ 
+diff --git a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventory.java b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventory.java
+index 9d121ea6af9143f2e567e97432288579cf4e7e33..a9fb138a10257dba99544c731824e7cc247cab63 100644
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventory.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventory.java
+@@ -86,6 +86,7 @@ public class CraftInventory implements Inventory {
+ 
+     @Override
+     public void setContents(ItemStack[] items) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Inventory#setContents"); // MSHL - 스레드 검사
+         // Preconditions.checkArgument(items.length <= this.getSize(), "Invalid inventory size (%s); expected %s or less", items.length, this.getSize()); // Purpur - Barrels and enderchests 6 rows
+ 
+         for (int i = 0; i < this.getSize(); i++) {
+@@ -99,6 +100,7 @@ public class CraftInventory implements Inventory {
+ 
+     @Override
+     public void setItem(int index, ItemStack item) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Inventory#setItem"); // MSHL - 스레드 검사
+         this.getInventory().setItem(index, CraftItemStack.asNMSCopy(item));
+     }
+ 
+@@ -276,6 +278,7 @@ public class CraftInventory implements Inventory {
+ 
+     @Override
+     public HashMap<Integer, ItemStack> addItem(ItemStack... items) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Inventory#addItem"); // MSHL - 스레드 검사
+         Preconditions.checkArgument(items != null, "items cannot be null");
+         HashMap<Integer, ItemStack> leftover = new HashMap<>();
+ 
+@@ -383,6 +386,7 @@ public class CraftInventory implements Inventory {
+ 
+     @Override
+     public HashMap<Integer, ItemStack> removeItem(ItemStack... items) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Inventory#removeItem"); // MSHL - 스레드 검사
+         // Paper start
+         return removeItem(false, items);
+     }
+@@ -473,6 +477,7 @@ public class CraftInventory implements Inventory {
+ 
+     @Override
+     public void clear() {
++        kr.maeshil.mshl.thread.ThreadGuard.check("Inventory#clear"); // MSHL - 스레드 검사
+         for (int i = 0; i < this.getSize(); i++) {
+             this.clear(i);
+         }
+diff --git a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryPlayer.java b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryPlayer.java
+index e0fd81b297b1b9d8313edfdbc612adb85d6f5d2f..db68445a4e8b193714f5d74edd6f3b7db227f599 100644
+--- a/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryPlayer.java
++++ b/src/main/java/org/bukkit/craftbukkit/inventory/CraftInventoryPlayer.java
+@@ -70,6 +70,7 @@ public class CraftInventoryPlayer extends CraftInventory implements org.bukkit.i
+ 
+     @Override
+     public void setItem(int index, ItemStack item) {
++        kr.maeshil.mshl.thread.ThreadGuard.check("PlayerInventory#setItem"); // MSHL - 스레드 검사
+         // Paper start - Validate setItem index
+         if (index < 0 || index > 42) {
+             throw new ArrayIndexOutOfBoundsException("Index must be between 0 and 42");

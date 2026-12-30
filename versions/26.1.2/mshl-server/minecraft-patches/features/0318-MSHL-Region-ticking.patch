@@ -1,0 +1,679 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 02:06:15 +0000
+Subject: [PATCH] MSHL - Region ticking
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+index ac0aa678fd301de0cf32e038faff33cb96817aa0..64dca6e103b74c395a1de4a48e5d4da75b6f5307 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -1023,6 +1023,16 @@ public EntityCallback(final Entity entity) {
+         @Override
+         public void onMove() {
+             final Entity entity = this.entity;
++            // MSHL start - Region ticking
++            if (kr.maeshil.mshl.region.RegionTicker.sharing()) {
++                final BlockPos pos = entity.blockPosition();
++                if (pos.getX() >> 4 != ((ChunkSystemEntity)entity).moonrise$getSectionX() || pos.getZ() >> 4 != ((ChunkSystemEntity)entity).moonrise$getSectionZ()
++                    || Mth.clamp(pos.getY() >> 4, WorldUtil.getMinSection(EntityLookup.this.world), WorldUtil.getMaxSection(EntityLookup.this.world)) != ((ChunkSystemEntity)entity).moonrise$getSectionY()) {
++                    kr.maeshil.mshl.region.RegionTicker.syncRun("change section", this::onMove);
++                }
++                return;
++            }
++            // MSHL end - Region ticking
+             final Visibility oldVisibility = getEntityStatus(entity);
+             final ChunkEntitySlices newSlices = EntityLookup.this.moveEntity(this.entity);
+             if (newSlices == null) {
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index 4066672f744333acc701f072c0ecbceb817cda3d..fa0cfc177568ccfb8dc1d0bd0461a0faffe720e9 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -112,6 +112,7 @@ public int getFullChunksCount() {
+     }
+ 
+     private ChunkAccess syncLoad(final int chunkX, final int chunkZ, final ChunkStatus toStatus) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("chunk load", () -> this.syncLoad(chunkX, chunkZ, toStatus)); // MSHL - Region ticking
+         kr.maeshil.mshl.spawn.SpawnScout.bailIfScouting(); // MSHL - Parallel mob spawning
+         final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler chunkTaskScheduler = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler();
+         final CompletableFuture<ChunkAccess> completable = new CompletableFuture<>();
+@@ -827,10 +828,12 @@ public void addEntity(final Entity entity) {
+     }
+ 
+     public void sendToTrackingPlayersAndSelf(final Entity entity, final Packet<? super ClientGamePacketListener> packet) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.afterRound(() -> this.sendToTrackingPlayersAndSelf(entity, packet)); return; } // MSHL - Region ticking
+         this.chunkMap.sendToTrackingPlayersAndSelf(entity, packet);
+     }
+ 
+     public void sendToTrackingPlayers(final Entity entity, final Packet<? super ClientGamePacketListener> packet) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.afterRound(() -> this.sendToTrackingPlayers(entity, packet)); return; } // MSHL - Region ticking
+         this.chunkMap.sendToTrackingPlayers(entity, packet);
+     }
+ 
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 3d2795d19c5ab7f24334b2833459189f02e99072..60269f0d617f00b88ba793756ea0ee20d9bd78c5 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -207,6 +207,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     private final LevelTicks<Block> blockTicks = new LevelTicks<>(this::isPositionTickingWithEntitiesLoaded);
+     private final LevelTicks<Fluid> fluidTicks = new LevelTicks<>(this::isPositionTickingWithEntitiesLoaded);
+     private final PathTypeCache pathTypesByPosCache = new PathTypeCache();
++    private final @Nullable PathTypeCache[] mshl$regionPathTypes = new PathTypeCache[kr.maeshil.mshl.region.RegionTicker.isEnabled() ? org.dreeam.leaf.config.modules.async.RegionTicking.threads : 0]; // MSHL - Region ticking
+     private final Set<Mob> navigatingMobs = new ObjectOpenHashSet<>();
+     private volatile boolean isUpdatingNavigations;
+     protected final Raids raids;
+@@ -1089,15 +1090,15 @@ public void tick(final BooleanSupplier haveTime) {
+             io.papermc.paper.entity.activation.ActivationRange.activateEntities(this); // Paper - EAR
+             boolean didDespawn = tickRateManager.runsNormally() && despawnMap.tick(this, this.entityTickList); // Leaf - optimize despawn
+             this.globalTemptationLookup.tick(this); // Paper - optimise temptation lookups - reset global cache prior to next entity tick // Leaf - Paper PR: Optimise temptation lookups changes
+-            this.entityTickList
+-                .forEach(
++            // MSHL start - Region ticking
++            final java.util.function.Consumer<Entity> tickEntity =
+                     entity -> {
+                         entity.activatedPriorityReset = false; // Pufferfish - DAB
+                         if (!entity.isRemoved()) {
+                             if (!tickRateManager.isEntityFrozen(entity)) {
+-                                profiler.push("checkDespawn");
++                                Profiler.get().push("checkDespawn");
+                                 if (!didDespawn) entity.checkDespawn(); // Leaf - optimize despawn
+-                                profiler.pop();
++                                Profiler.get().pop();
+                                 if (true) { // Paper - rewrite chunk system
+                                     Entity vehicle = entity.getVehicle();
+                                     if (vehicle != null) {
+@@ -1108,7 +1109,7 @@ public void tick(final BooleanSupplier haveTime) {
+                                         entity.stopRiding();
+                                     }
+ 
+-                                    profiler.push("tick");
++                                    Profiler.get().push("tick");
+                                     // Gale start - Airplane - remove lambda from ticking guard - copied from guardEntityTick
+                                     try {
+                                         this.tickNonPassenger(entity);
+@@ -1120,15 +1121,18 @@ public void tick(final BooleanSupplier haveTime) {
+                                         entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
+                                         // Paper end - Prevent block entity and entity crashes
+                                     }
+-                                    if (!org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) // Leaf - SparklyPaper - parallel world ticking (only run mid-tick at the end of each tick / fixes concurrency bugs related to executeMidTickTasks)
++                                    if (!org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled && !kr.maeshil.mshl.region.RegionTicker.sharing()) /* MSHL - Region ticking */ // Leaf - SparklyPaper - parallel world ticking (only run mid-tick at the end of each tick / fixes concurrency bugs related to executeMidTickTasks)
+                                     this.moonrise$midTickTasks(); // Paper - rewrite chunk system
+                                     // Gale end - Airplane - remove lambda from ticking guard - copied from guardEntityTick
+-                                    profiler.pop();
++                                    Profiler.get().pop();
+                                 }
+                             }
+                         }
+-                    }
+-                );
++                    };
++            if (!kr.maeshil.mshl.region.RegionTicker.tick(this, this.entityTickList, tickEntity)) {
++                this.entityTickList.forEach(tickEntity);
++            }
++            // MSHL end - Region ticking
+             if (this.paperConfig().unsupportedSettings.ticking.blockEntities) { // Paper - option to disable ticking
+             profiler.popPush("blockEntities");
+             this.tickBlockEntities();
+@@ -1242,6 +1246,40 @@ private void optimiseRandomTick(final LevelChunk chunk, final int tickSpeed) {
+     public final org.dreeam.leaf.world.NatureSpawnChunkMap natureSpawnChunkMap = new org.dreeam.leaf.world.NatureSpawnChunkMap(); // Leaf - optimize mob spawning
+     public final org.dreeam.leaf.world.RandomTickSystem randomTickSystem = new org.dreeam.leaf.world.RandomTickSystem(); // Leaf - optimize random tick
+     public final org.dreeam.leaf.world.EntityCollisionCache entityCollisionCache = new org.dreeam.leaf.world.EntityCollisionCache(); // Leaf - cache collision list
++    // MSHL start - Region ticking
++    public org.dreeam.leaf.util.FastBitRadixSort mshl$sort() {
++        return Thread.currentThread() instanceof kr.maeshil.mshl.region.RegionThread thread ? thread.sort : this.fastBitRadixSort;
++    }
++
++    public org.dreeam.leaf.world.EntityCollisionCache mshl$collisions() {
++        return Thread.currentThread() instanceof kr.maeshil.mshl.region.RegionThread thread ? thread.collisions : this.entityCollisionCache;
++    }
++
++    @Override
++    public void scheduleTick(BlockPos pos, Block type, int delay, net.minecraft.world.ticks.TickPriority priority) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("schedule tick", () -> super.scheduleTick(pos, type, delay, priority)); return; }
++        super.scheduleTick(pos, type, delay, priority);
++    }
++
++    @Override
++    public void scheduleTick(BlockPos pos, Block type, int delay) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("schedule tick", () -> super.scheduleTick(pos, type, delay)); return; }
++        super.scheduleTick(pos, type, delay);
++    }
++
++    @Override
++    public void scheduleTick(BlockPos pos, Fluid type, int delay, net.minecraft.world.ticks.TickPriority priority) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("schedule tick", () -> super.scheduleTick(pos, type, delay, priority)); return; }
++        super.scheduleTick(pos, type, delay, priority);
++    }
++
++    @Override
++    public void scheduleTick(BlockPos pos, Fluid type, int delay) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("schedule tick", () -> super.scheduleTick(pos, type, delay)); return; }
++        super.scheduleTick(pos, type, delay);
++    }
++
++    // MSHL end - Region ticking
+     public final org.dreeam.leaf.util.FastBitRadixSort fastBitRadixSort = new org.dreeam.leaf.util.FastBitRadixSort(); // Leaf - fast bit radix sort
+     public void tickChunk(final LevelChunk chunk, final int tickSpeed) {
+         final net.minecraft.world.level.levelgen.BitRandomSource simpleRandom = this.simpleRandom; // Paper - optimise random ticking // Leaf - Faster random generator - upcasting
+@@ -1922,6 +1960,7 @@ private void addPlayer(final ServerPlayer player) {
+ 
+     // CraftBukkit start
+     private boolean addEntity(final Entity entity, final org.bukkit.event.entity.CreatureSpawnEvent.@Nullable SpawnReason spawnReason) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("add entity", () -> this.addEntity(source, spawnReason)); // MSHL - Region ticking
+         // Leaf start - SparklyPaper - parallel world ticking
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) {
+             ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this, "Cannot add entity off-main"); // Leaf - SparklyPaper - parallel world ticking (additional concurrency issues logs)
+@@ -2014,6 +2053,7 @@ public boolean strikeLightning(Entity entitylightning, org.bukkit.event.weather.
+ 
+     @Override
+     public void destroyBlockProgress(final int id, final BlockPos blockPos, final int progress) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("block progress", () -> this.destroyBlockProgress(id, blockPos, progress)); return; } // MSHL - Region ticking
+         // Gale start - SportPaper - reduce block destruction packet allocations
+         var players = this.server.getPlayerList().getPlayers();
+         if (players.isEmpty()) return;
+@@ -2064,6 +2104,7 @@ public void playSeededSound(
+         final float pitch,
+         final long seed
+     ) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.afterRound(() -> this.playSeededSound(entity, x, y, z, sound, source, volume, pitch, seed)); return; } // MSHL - Region ticking
+         this.server
+             .getPlayerList()
+             .broadcast(
+@@ -2087,6 +2128,7 @@ public void playSeededSound(
+         final float pitch,
+         final long seed
+     ) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.afterRound(() -> this.playSeededSound(entity, sourceEntity, sound, source, volume, pitch, seed)); return; } // MSHL - Region ticking
+         this.server
+             .getPlayerList()
+             .broadcast(
+@@ -2102,6 +2144,7 @@ public void playSeededSound(
+ 
+     @Override
+     public void globalLevelEvent(final int type, final BlockPos pos, final int data) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("global level event", () -> this.globalLevelEvent(type, blockPos, data)); return; } // MSHL - Region ticking
+         if (this.getGameRules().get(GameRules.GLOBAL_SOUND_EVENTS)) {
+             this.server.getPlayerList().getPlayers().forEach(player -> {
+                 Vec3 soundPos;
+@@ -2126,6 +2169,7 @@ public void globalLevelEvent(final int type, final BlockPos pos, final int data)
+ 
+     @Override
+     public void levelEvent(final @Nullable Entity source, final int type, final BlockPos pos, final int data) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { final BlockPos at = blockPos.immutable(); kr.maeshil.mshl.region.RegionTicker.afterRound(() -> this.levelEvent(source, type, at, data)); return; } // MSHL - Region ticking
+         this.server
+             .getPlayerList()
+             .broadcast(
+@@ -2145,6 +2189,7 @@ public int getLogicalHeight() {
+ 
+     @Override
+     public void gameEvent(final Holder<GameEvent> gameEvent, final Vec3 position, final GameEvent.Context context) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.afterRound(() -> this.gameEvent(gameEvent, position, context)); return; } // MSHL - Region ticking
+         // Paper start - Prevent GameEvents being fired from unloaded chunks
+         if (this.getChunkIfLoadedImmediately((Mth.floor(position.x) >> 4), (Mth.floor(position.z) >> 4)) == null) {
+             return;
+@@ -2162,6 +2207,7 @@ public void sendBlockUpdated(final BlockPos pos, final BlockState old, final Blo
+ 
+         this.getChunkSource().blockChanged(pos);
+         this.pathTypesByPosCache.invalidate(pos);
++        for (PathTypeCache cache : this.mshl$regionPathTypes) if (cache != null) cache.invalidate(pos); // MSHL - Region ticking
+         if (this.paperConfig().misc.updatePathfindingOnBlockUpdate) { // Paper - option to disable pathfinding updates
+         VoxelShape oldShape = old.getCollisionShape(this, pos);
+         VoxelShape newShape = current.getCollisionShape(this, pos);
+@@ -2200,6 +2246,7 @@ public void sendBlockUpdated(final BlockPos pos, final BlockState old, final Blo
+ 
+     @Override
+     public void updateNeighborsAt(final BlockPos pos, final Block sourceBlock) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("neighbours", () -> this.updateNeighborsAt(blockPos, sourceBlock)); return; } // MSHL - Region ticking
+         // CraftBukkit start
+         if (this.populating) {
+             return;
+@@ -2211,6 +2258,7 @@ public void updateNeighborsAt(final BlockPos pos, final Block sourceBlock) {
+ 
+     @Override
+     public void updateNeighborsAt(final BlockPos pos, final Block sourceBlock, final @Nullable Orientation orientation) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("neighbours", () -> this.updateNeighborsAt(blockPos, sourceBlock, orientation)); return; } // MSHL - Region ticking
+         if (captureBlockStates) { return; } // Paper - Cancel all physics during placement
+         this.neighborUpdater.updateNeighborsAtExceptFromFacing(pos, sourceBlock, null, orientation);
+     }
+@@ -2219,11 +2267,13 @@ public void updateNeighborsAt(final BlockPos pos, final Block sourceBlock, final
+     public void updateNeighborsAtExceptFromFacing(
+         final BlockPos pos, final Block blockObject, final Direction skipDirection, final @Nullable Orientation orientation
+     ) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("neighbours", () -> this.updateNeighborsAtExceptFromFacing(blockPos, blockObject, skipDirection, orientation)); return; } // MSHL - Region ticking
+         this.neighborUpdater.updateNeighborsAtExceptFromFacing(pos, blockObject, skipDirection, orientation);
+     }
+ 
+     @Override
+     public void neighborChanged(final BlockPos pos, final Block changedBlock, final @Nullable Orientation orientation) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("neighbours", () -> this.neighborChanged(blockPos, changedBlock, orientation)); return; } // MSHL - Region ticking
+         this.neighborUpdater.neighborChanged(pos, changedBlock, orientation);
+     }
+ 
+@@ -2231,6 +2281,7 @@ public void neighborChanged(final BlockPos pos, final Block changedBlock, final
+     public void neighborChanged(
+         final BlockState state, final BlockPos pos, final Block changedBlock, final @Nullable Orientation orientation, final boolean movedByPiston
+     ) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("neighbours", () -> this.neighborChanged(state, blockPos, changedBlock, orientation, movedByPiston)); return; } // MSHL - Region ticking
+         this.neighborUpdater.neighborChanged(state, pos, changedBlock, orientation, movedByPiston);
+     }
+ 
+@@ -2302,6 +2353,7 @@ public ServerExplosion explode0(
+         final Holder<SoundEvent> explosionSound,
+         java.util.function.@Nullable Consumer<ServerExplosion> configurator
+     ) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("explode", () -> this.explode0(source, damageSource, damageCalculator, x, y, z, radius, fire, explosionInteraction, smallExplosionParticles, largeExplosionParticles, blockParticles, explosionSound, configurator)); // MSHL - Region ticking
+         // CraftBukkit end
+         Explosion.BlockInteraction blockInteraction = switch (interactionType) {
+             case NONE -> Explosion.BlockInteraction.KEEP;
+@@ -2340,6 +2392,7 @@ private Explosion.BlockInteraction getDestroyType(final GameRule<Boolean> gameRu
+ 
+     @Override
+     public void blockEvent(final BlockPos pos, final Block block, final int b0, final int b1) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("block event", () -> this.blockEvent(blockPos, sourceBlock, b0, b1)); return; } // MSHL - Region ticking
+         this.blockEvents.add(new BlockEventData(pos, block, b0, b1));
+     }
+ 
+@@ -2460,6 +2513,7 @@ public <T extends ParticleOptions> int sendParticlesSource(
+         double speed
+     ) {
+         // Paper end - visibility api support
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.afterRound(() -> this.sendParticlesSource(receivers, sender, particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, speed)); return 0; } // MSHL - Region ticking
+         ClientboundLevelParticlesPacket packet = new ClientboundLevelParticlesPacket(
+             particle, overrideLimiter, alwaysShow, x, y, z, (float)xDist, (float)yDist, (float)zDist, (float)speed, count
+         );
+@@ -2991,6 +3045,13 @@ public void onStructureStartsAvailable(final ChunkAccess chunk) {
+     }
+ 
+     public PathTypeCache getPathTypeCache() {
++        // MSHL start - Region ticking - only changed while all regions are stopped, but filled by reading
++        if (Thread.currentThread() instanceof kr.maeshil.mshl.region.RegionThread thread) {
++            PathTypeCache cache = this.mshl$regionPathTypes[thread.index];
++            if (cache == null) this.mshl$regionPathTypes[thread.index] = cache = new PathTypeCache();
++            return cache;
++        }
++        // MSHL end - Region ticking
+         return this.pathTypesByPosCache;
+     }
+ 
+diff --git a/net/minecraft/world/attribute/EnvironmentAttributeSystem.java b/net/minecraft/world/attribute/EnvironmentAttributeSystem.java
+index 8c030cdce6aee9a5e588313969b315591b510374..eaa24f3a64a05c7da0c84d53234ea594c819f1f3 100644
+--- a/net/minecraft/world/attribute/EnvironmentAttributeSystem.java
++++ b/net/minecraft/world/attribute/EnvironmentAttributeSystem.java
+@@ -99,6 +99,11 @@ public void invalidateTickCache() {
+         this.attributeSamplers.values().forEach(EnvironmentAttributeSystem.ValueSampler::invalidateTickCache);
+     }
+ 
++    // MSHL start - Region ticking - time based values are cached per tick, fill the caches before several threads read them
++    public void mshl$fillTickCache() {
++        this.attributeSamplers.values().forEach(EnvironmentAttributeSystem.ValueSampler::mshl$fillTickCache);
++    }
++    // MSHL end - Region ticking
+     private <Value> EnvironmentAttributeSystem.@Nullable ValueSampler<Value> getValueSampler(final EnvironmentAttribute<Value> attribute) {
+         return (EnvironmentAttributeSystem.ValueSampler<Value>)this.attributeSamplers.get(attribute);
+     }
+@@ -230,6 +235,12 @@ public void invalidateTickCache() {
+             this.cacheTickId++;
+         }
+ 
++        // MSHL start - Region ticking
++        void mshl$fillTickCache() {
++            this.getDimensionValue();
++        }
++        // MSHL end - Region ticking
++
+         public Value getDimensionValue() {
+             if (this.cachedTickValue != null) {
+                 return this.cachedTickValue;
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 44d417c58dc4ade26db4e71f66ba171215978a79..6cec4be788316d06fb2d7d99ee3290d91939f257 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -176,7 +176,7 @@ static boolean isLevelAtLeast(ValueInput input, int level) {
+     }
+ 
+     // Paper start - Share random for entities to make them more random
+-    public static RandomSource SHARED_RANDOM = org.dreeam.leaf.config.modules.opt.FastRNG.enabled ? org.dreeam.leaf.util.math.random.FasterRandomSource.SHARED_INSTANCE : new RandomRandomSource(); // Leaf - Faster random generator
++    public static RandomSource SHARED_RANDOM = kr.maeshil.mshl.region.RegionRandom.wrap(org.dreeam.leaf.config.modules.opt.FastRNG.enabled ? org.dreeam.leaf.util.math.random.FasterRandomSource.SHARED_INSTANCE : new RandomRandomSource()); /* MSHL - Region ticking */ // Leaf - Faster random generator
+     // Paper start - replace random
+     private static final class RandomRandomSource extends ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom {
+         public RandomRandomSource() {
+@@ -1693,7 +1693,7 @@ private Vec3 collide(final Vec3 movement) {
+             initialCollisionBox = currentBox.expandTowards(movement);
+         }
+ 
+-        org.dreeam.leaf.world.EntityCollisionCache entityCollisionCache = ((ServerLevel) this.level).entityCollisionCache; // Leaf - cache collision list
++        org.dreeam.leaf.world.EntityCollisionCache entityCollisionCache = ((ServerLevel) this.level).mshl$collisions(); /* MSHL - Region ticking */ // Leaf - cache collision list
+         ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.getEntityHardCollisions(
+             this.level, (Entity)(Object)this, initialCollisionBox, entityCollisionCache.entityAABBs(), 0, null // Leaf - cache collision list
+         );
+@@ -3413,6 +3413,7 @@ public boolean showVehicleHealth() {
+     }
+ 
+     public boolean startRiding(final Entity entityToRide, final boolean force, final boolean sendEventAndTriggers) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("riding", () -> this.startRiding(entityToRide, force, sendEventAndTriggers)); // MSHL - Region ticking
+         if (entityToRide == this.vehicle || entityToRide.level != this.level) { // Paper - Ensure entity passenger world matches ridden entity (bad plugins)
+             return false;
+         }
+@@ -3491,6 +3492,7 @@ public void removeVehicle() {
+     public void removeVehicle(boolean suppressCancellation) {
+         // Paper end - Force entity dismount during teleportation
+         if (this.vehicle != null) {
++            if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("riding", () -> this.removeVehicle(suppressCancellation)); return; } // MSHL - Region ticking
+             Entity oldVehicle = this.vehicle;
+             this.vehicle = null;
+             if (!oldVehicle.removePassenger(this, suppressCancellation)) this.vehicle = oldVehicle; // CraftBukkit // Paper - Force entity dismount during teleportation
+@@ -3688,6 +3690,7 @@ protected void handlePortal() {
+         if (this.level() instanceof ServerLevel level) {
+             this.processPortalCooldown();
+             if (this.portalProcess != null) {
++                if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("portal", this::handlePortal); return; } // MSHL - Region ticking
+                 if (this.portalProcess.processPortalTeleportation(level, this, this.canUsePortal(false))) {
+                     ProfilerFiller profiler = Profiler.get();
+                     profiler.push("portal");
+@@ -4227,7 +4230,8 @@ public void restoreFrom(final Entity oldEntity) {
+         this.portalProcess = oldEntity.portalProcess;
+     }
+ 
+-    public @Nullable Entity teleport(TeleportTransition transition) { // Paper - remove param final
++    public @Nullable Entity teleport(TeleportTransition transition) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { final TeleportTransition target = transition; return kr.maeshil.mshl.region.RegionTicker.sync("teleport", () -> this.teleport(target)); } // MSHL - Region ticking // Paper - remove param final
+         // Paper start - Fix item duplication and teleport issues
+         if ((!this.isAlive() || !this.valid) && (transition.newLevel() != this.level)) {
+             LOGGER.warn("Illegal Entity Teleport {} to {}:{}", this, transition.newLevel(), transition.position(), new Throwable());
+@@ -5345,6 +5349,7 @@ public final boolean isRemoved() {
+ 
+     @Override
+     public final void setRemoved(final Entity.RemovalReason reason, org.bukkit.event.entity.EntityRemoveEvent.@Nullable Cause cause) { // CraftBukkit - add Bukkit remove cause
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("remove entity", () -> this.setRemoved(reason, cause)); return; } // MSHL - Region ticking
+         // Paper start - rewrite chunk system
+         if (!((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this.level).moonrise$getEntityLookup().canRemoveEntity((Entity)(Object)this)) {
+             LOGGER.warn("Entity " + this + " is currently prevented from being removed from the world since it is processing section status updates", new Throwable());
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index e664629723c808f1e65755880803d60d0196c225..76c1802015c03785b465dd308bb98397ea9f61f3 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -1495,6 +1495,7 @@ private boolean couldPossiblyBeHurt(float amount) {
+ 
+     @Override
+     public boolean hurtServer(final ServerLevel level, final DamageSource source, float damage) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { final float amount = damage; return kr.maeshil.mshl.region.RegionTicker.sync("hurt", () -> this.hurtServer(level, source, amount)); } // MSHL - Region ticking
+         if (this.isInvulnerableTo(level, source)) {
+             return false;
+         }
+@@ -2110,6 +2111,7 @@ public void dropFromLootTable(
+         final ResourceKey<LootTable> lootTable,
+         final Consumer<ItemStack> itemStackConsumer
+     ) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("loot", () -> this.dropFromLootTable(level, source, playerKill, key, consumer)); return; } // MSHL - Region ticking
+         LootTable table = level.getServer().reloadableRegistries().getLootTable(lootTable);
+         LootParams.Builder builder = new LootParams.Builder(level)
+             .withParameter(LootContextParams.THIS_ENTITY, this)
+@@ -2175,6 +2177,7 @@ protected boolean dropFromLootTable(
+         final Function<LootParams.Builder, LootParams> paramsBuilder,
+         final BiConsumer<ServerLevel, ItemStack> consumer
+     ) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("loot", () -> this.dropFromLootTable(level, key, paramsBuilder, consumer)); // MSHL - Region ticking
+         LootTable lootTable = level.getServer().reloadableRegistries().getLootTable(key);
+         LootParams params = paramsBuilder.apply(new LootParams.Builder(level));
+         List<ItemStack> drops = lootTable.getRandomItems(params);
+diff --git a/net/minecraft/world/entity/Mob.java b/net/minecraft/world/entity/Mob.java
+index bee011da5222f8f462824d3494a21c152504c5a3..43ddbf9a3e0d94081bd3b5976a03dfae492ba796 100644
+--- a/net/minecraft/world/entity/Mob.java
++++ b/net/minecraft/world/entity/Mob.java
+@@ -633,6 +633,7 @@ protected Vec3i getPickupReach() {
+     }
+ 
+     protected void pickUpItem(final ServerLevel level, final ItemEntity entity) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("pick up", () -> this.pickUpItem(level, entity)); return; } // MSHL - Region ticking
+         ItemStack itemStack = entity.getItem();
+         ItemStack equippedWithStack = this.equipItemIfPossible(level, itemStack.copy(), entity); // CraftBukkit - add item
+         if (!equippedWithStack.isEmpty()) {
+@@ -1620,6 +1621,7 @@ protected AABB getAttackBoundingBox(final double horizontalExpansion) {
+ 
+     @Override
+     public boolean doHurtTarget(final ServerLevel level, final Entity target) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("attack", () -> this.doHurtTarget(level, target)); // MSHL - Region ticking
+         float dmg = (float)this.getAttributeValue(Attributes.ATTACK_DAMAGE);
+         ItemStack weaponItem = this.getWeaponItem();
+         DamageSource damageSource = weaponItem.getDamageSource(this, () -> this.damageSources().mobAttack(this));
+diff --git a/net/minecraft/world/entity/ai/goal/GoalSelector.java b/net/minecraft/world/entity/ai/goal/GoalSelector.java
+index 45ed508a33cd8ac9aac0d60b7e3bf29763ed4402..2728061e30c118d917ea22fe21e259b7be93bef7 100644
+--- a/net/minecraft/world/entity/ai/goal/GoalSelector.java
++++ b/net/minecraft/world/entity/ai/goal/GoalSelector.java
+@@ -29,7 +29,9 @@ public boolean isRunning() {
+     private int curRate; // Paper - EAR 2
+     private final int[] lockedPriorities = new int[GOAL_FLAG_VALUES.length]; // Leaf - optimize goal selector
+ 
++    public boolean mshl$hasForeignGoals; // MSHL - Region ticking - goals added by plugins only run on the main thread
+     public void addGoal(final int prio, final Goal goal) {
++        if (goal.getClass().getClassLoader() != Goal.class.getClassLoader() || goal instanceof com.destroystokyo.paper.entity.ai.PaperCustomGoal<?>) this.mshl$hasForeignGoals = true; // MSHL - Region ticking
+         this.availableGoals.add(new WrappedGoal(prio, goal));
+     }
+ 
+diff --git a/net/minecraft/world/entity/ai/goal/TemptGoal.java b/net/minecraft/world/entity/ai/goal/TemptGoal.java
+index 5dad96ef6cb89e23884446933a7f81baaaf8c99d..4febd52ed211661169cbaf7506fcf9e2cdaba907 100644
+--- a/net/minecraft/world/entity/ai/goal/TemptGoal.java
++++ b/net/minecraft/world/entity/ai/goal/TemptGoal.java
+@@ -67,12 +67,14 @@ public boolean canUse() {
+                 final java.util.BitSet lookupBitSet = lookup.getBitSet(this.globalTemptationLookupIndex);
+                 final net.minecraft.server.level.ServerPlayer[] players = lookup.players(); // Leaf - Paper PR: Optimise temptation lookups changes
+                 // Check if the lookup needs to be computed this tick. Do so for all players if needed.
++                synchronized (lookup) { // MSHL - Region ticking - only looks at the items players hold, never waits for another thread
+                 if (!lookup.isCalculated(this.globalTemptationLookupIndex)) {
+                     for (int i = 0; i < players.length; i++) { // Leaf - Paper PR: Optimise temptation lookups changes
+                         lookupBitSet.set(i, shouldFollow(players[i])); // Leaf - Paper PR: Optimise temptation lookups changes
+                     }
+                     lookup.setCalculated(this.globalTemptationLookupIndex);
+                 }
++                } // MSHL - Region ticking
+                 double d = -1.0;
+                 net.minecraft.server.level.ServerPlayer nearestPlayer = null;
+                 // Only iterate over players that passed #shouldFollow either in the prior computation or another goals canUse check.
+diff --git a/net/minecraft/world/entity/ai/sensing/NearestItemSensor.java b/net/minecraft/world/entity/ai/sensing/NearestItemSensor.java
+index f7ba13dd61ce14d3575ada7eec9daae2d8edd4d0..ad99c0fa4e83f1bcd3ce47373ba094ef32b65f31 100644
+--- a/net/minecraft/world/entity/ai/sensing/NearestItemSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/NearestItemSensor.java
+@@ -33,7 +33,7 @@ protected void doTick(final ServerLevel level, final Mob body) {
+         net.minecraft.world.phys.AABB boundingBox = body.getBoundingBox().inflate(32.0, 16.0, 32.0);
+         it.unimi.dsi.fastutil.objects.ObjectArrayList<ItemEntity> items = new it.unimi.dsi.fastutil.objects.ObjectArrayList<>();
+         ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel) level).moonrise$getEntityLookup().getEntities(ItemEntity.class, null, boundingBox, items, (ItemEntity itemEntity) -> itemEntity.distanceToSqr(x, y, z) < MAX_DIST_SQ && body.wantsToPickUp(level, itemEntity.getItem())); // Paper - Perf: Move predicate into getEntities
+-        level.fastBitRadixSort.sort(items.elements(), items.size(), pos);
++        level.mshl$sort().sort(items.elements(), items.size(), pos);
+         // Leaf end - fast bit radix sort
+         // Paper start - Perf: remove streams from hot code
+         ItemEntity nearest = null;
+diff --git a/net/minecraft/world/entity/ai/sensing/NearestLivingEntitySensor.java b/net/minecraft/world/entity/ai/sensing/NearestLivingEntitySensor.java
+index 3bf67d951e33d46bb9c0967c9343e87c9f26e24e..d658cc192141853e6e5fe8645af1f232b0a5423b 100644
+--- a/net/minecraft/world/entity/ai/sensing/NearestLivingEntitySensor.java
++++ b/net/minecraft/world/entity/ai/sensing/NearestLivingEntitySensor.java
+@@ -20,7 +20,7 @@ protected void doTick(final ServerLevel level, final T body) {
+         // Leaf start - fast bit radix sort
+         it.unimi.dsi.fastutil.objects.ObjectArrayList<LivingEntity> livingEntities = new it.unimi.dsi.fastutil.objects.ObjectArrayList<>();
+         ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel) level).moonrise$getEntityLookup().getEntities(LivingEntity.class, body, boundingBox, livingEntities, LivingEntity::isAlive);
+-        level.fastBitRadixSort.sort(livingEntities.elements(), livingEntities.size(), body.position());
++        level.mshl$sort().sort(livingEntities.elements(), livingEntities.size(), body.position());
+         // Leaf end - fast bit radix sort
+         Brain<?> brain = body.getBrain();
+         brain.setMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES, livingEntities);
+diff --git a/net/minecraft/world/entity/ai/sensing/PlayerSensor.java b/net/minecraft/world/entity/ai/sensing/PlayerSensor.java
+index f63362bbc7e74994855a1984068e8e414d102acf..b78a770590192e2e23e067d741738d276bf4344c 100644
+--- a/net/minecraft/world/entity/ai/sensing/PlayerSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/PlayerSensor.java
+@@ -45,7 +45,7 @@ protected void doTick(final ServerLevel level, final LivingEntity body) {
+ 
+             players.add(player);
+         }
+-        level.fastBitRadixSort.sort(players.elements(), players.size(), pos);
++        level.mshl$sort().sort(players.elements(), players.size(), pos);
+         // Leaf end - fast bit radix sort
+         // Leaf end - Remove stream in PlayerSensor
+         Brain<?> brain = body.getBrain();
+diff --git a/net/minecraft/world/entity/ai/sensing/TemptingSensor.java b/net/minecraft/world/entity/ai/sensing/TemptingSensor.java
+index fbb3ed23f7cc9ca2e8af39258170ab73ceaa9610..373fb0ce05fb21c5bd69bfacde05c0767c3a40d5 100644
+--- a/net/minecraft/world/entity/ai/sensing/TemptingSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/TemptingSensor.java
+@@ -48,6 +48,7 @@ protected void doTick(final ServerLevel level, final PathfinderMob body) {
+             final java.util.BitSet lookupBitSet = lookup.getBitSet(this.globalTemptationLookupIndex);
+             final net.minecraft.server.level.ServerPlayer[] players = lookup.players(); // Leaf - Paper PR: Optimise temptation lookups changes
+             // Check if the lookup needs to be computed this tick. Do so for all players if needed.
++            synchronized (lookup) { // MSHL - Region ticking - only looks at the items players hold, never waits for another thread
+             if (!lookup.isCalculated(this.globalTemptationLookupIndex)) {
+                 for (int i = 0; i < players.length; i++) { // Leaf - Paper PR: Optimise temptation lookups changes
+                     final net.minecraft.server.level.ServerPlayer serverPlayer = players[i]; // Leaf - Paper PR: Optimise temptation lookups changes
+@@ -55,6 +56,7 @@ protected void doTick(final ServerLevel level, final PathfinderMob body) {
+                 }
+                 lookup.setCalculated(this.globalTemptationLookupIndex);
+             }
++            } // MSHL - Region ticking
+             double d = -1.0;
+             net.minecraft.server.level.ServerPlayer nearestPlayer = null;
+             // Only iterate over players that passed #shouldFollow either in the prior computation or another goals canUse check.
+diff --git a/net/minecraft/world/entity/ai/village/poi/PoiManager.java b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
+index a2831f8a6a3688fea41dd52754d4e60a70dd54be..1a079f948eaa6ebbf8d3176c3d1b9976fca43c06 100644
+--- a/net/minecraft/world/entity/ai/village/poi/PoiManager.java
++++ b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
+@@ -95,6 +95,7 @@ public Optional<PoiSection> getOrLoad(final long pos) {
+             if (ret != null) {
+                 return ret.getSectionForVanilla(chunkY);
+             } else {
++                if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("load poi", () -> this.getOrLoad(pos)); // MSHL - Region ticking
+                 return manager.loadPoiChunk(chunkX, chunkZ).getSectionForVanilla(chunkY);
+             }
+         }
+@@ -104,6 +105,7 @@ public Optional<PoiSection> getOrLoad(final long pos) {
+ 
+     @Override
+     protected PoiSection getOrCreate(final long pos) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("create poi", () -> this.getOrCreate(pos)); // MSHL - Region ticking
+         final int chunkX = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionX(pos);
+         final int chunkY = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionY(pos);
+         final int chunkZ = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionZ(pos);
+@@ -361,6 +363,7 @@ public Optional<BlockPos> findClosest(
+     public Optional<BlockPos> take(
+         final Predicate<Holder<PoiType>> predicate, final BiPredicate<Holder<PoiType>, BlockPos> filter, final BlockPos center, final int radius
+     ) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("take poi", () -> this.take(predicate, filter, center, radius)); // MSHL - Region ticking
+         // Paper start - optimise POI lookup
+         final PoiRecord record = ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.findAnyPoiRecord(
+             (PoiManager)(Object)this, predicate, filter, center, radius, (double)((long)radius * (long)radius), PoiManager.Occupancy.HAS_SPACE, ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.LOAD_FOR_SEARCHING
+@@ -401,6 +404,7 @@ public Optional<BlockPos> getRandom(
+     }
+ 
+     public boolean release(final BlockPos pos) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("release poi", () -> this.release(center)); // MSHL - Region ticking
+         return this.getOrLoad(SectionPos.asLong(pos))
+             .map(section -> section.release(pos))
+             .orElseThrow(() -> Util.pauseInIde(new IllegalStateException("POI never registered at " + pos)));
+@@ -426,6 +430,7 @@ public Optional<Holder<PoiType>> getTypeIfLoaded(final BlockPos pos) {
+     }
+ 
+     public int sectionsToVillage(final SectionPos sectionPos) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing() && this.villageDistanceTracker.mshl$hasUpdates()) return kr.maeshil.mshl.region.RegionTicker.sync("village distance", () -> this.sectionsToVillage(sectionPos)); // MSHL - Region ticking
+         // Paper start - rewrite chunk system
+         this.villageDistanceTracker.propagateUpdates();
+         return convertBetweenLevels(this.villageDistanceTracker.getLevel(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionKey(sectionPos)));
+diff --git a/net/minecraft/world/entity/animal/Animal.java b/net/minecraft/world/entity/animal/Animal.java
+index cd1d0b07dcb89b977cd4c00130c57269e25760bc..6818729889481678764f9ba6eae2ab93b89052a4 100644
+--- a/net/minecraft/world/entity/animal/Animal.java
++++ b/net/minecraft/world/entity/animal/Animal.java
+@@ -226,6 +226,7 @@ public boolean canMate(final Animal partner) {
+     }
+ 
+     public void spawnChildFromBreeding(final ServerLevel level, final Animal partner) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("breed", () -> this.spawnChildFromBreeding(level, partner)); return; } // MSHL - Region ticking
+         AgeableMob offspring = this.getBreedOffspring(level, partner);
+         if (offspring != null) {
+             //offspring.setBaby(true); // Purpur - Add adjustable breeding cooldown to config - moved down
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index e7b8473c48351103a6bb46e61519f8958d80bbf6..17e28956987e4ece06c358de2788f4e4ff89390d 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -131,7 +131,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     public float rainLevel;
+     protected float oThunderLevel;
+     public float thunderLevel;
+-    protected final RandomSource random = org.dreeam.leaf.config.modules.opt.FastRNG.enabled ? new org.dreeam.leaf.util.math.random.FasterRandomSource(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()) : new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()); // Paper - replace random // Leaf - Faster random generator
++    protected final RandomSource random = kr.maeshil.mshl.region.RegionRandom.wrap(org.dreeam.leaf.config.modules.opt.FastRNG.enabled ? new org.dreeam.leaf.util.math.random.FasterRandomSource(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()) : new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed())); /* MSHL - Region ticking */ // Paper - replace random // Leaf - Faster random generator
+     @Deprecated
+     private final RandomSource soundSeedGenerator = RandomSource.createThreadSafe();
+     private final Holder<DimensionType> dimensionTypeRegistration;
+@@ -183,7 +183,7 @@ public org.galemc.gale.configuration.GaleWorldConfiguration galeConfig() {
+     public static @Nullable BlockPos lastPhysicsProblem; // Spigot
+     public final Map<ServerExplosion.CacheKey, Float> explosionDensityCache = new java.util.HashMap<>(); // Paper - Optimize explosions
+     public java.util.ArrayDeque<net.minecraft.world.level.block.RedstoneTorchBlock.Toggle> redstoneUpdateInfos; // Paper - Faster redstone torch rapid clock removal; Move from Map in BlockRedstoneTorch to here
+-    public final net.minecraft.world.level.levelgen.BitRandomSource simpleRandom = org.dreeam.leaf.config.modules.opt.FastRNG.enabled ? new org.dreeam.leaf.util.math.random.FasterRandomSource(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()) : new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()); // Gale - Pufferfish - move random tick random // Leaf - Faster random generator
++    public final net.minecraft.world.level.levelgen.BitRandomSource simpleRandom = kr.maeshil.mshl.region.RegionRandom.wrap(org.dreeam.leaf.config.modules.opt.FastRNG.enabled ? new org.dreeam.leaf.util.math.random.FasterRandomSource(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()) : new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed())); /* MSHL - Region ticking */ // Gale - Pufferfish - move random tick random // Leaf - Faster random generator
+     public boolean shouldConsumeArrow = true; // Paper PR - prevent item consumption for cancelled shot events
+ 
+     // Purpur start - Add adjustable breeding cooldown to config
+@@ -1122,6 +1122,7 @@ public boolean setBlock(final BlockPos pos, final BlockState blockState, @Block.
+ 
+     @Override
+     public boolean setBlock(final BlockPos pos, final BlockState blockState, @Block.UpdateFlags final int updateFlags, final int updateLimit) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("set block", () -> this.setBlock(pos, blockState, updateFlags, updateLimit)); // MSHL - Region ticking
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this, pos, "Updating block asynchronously"); // Leaf - SparklyPaper - parallel world ticking (additional concurrency issues logs)
+         // CraftBukkit start - tree generation
+         if (this.captureTreeGeneration) {
+@@ -1277,7 +1278,8 @@ public boolean removeBlock(final BlockPos pos, final boolean movedByPiston) {
+     }
+ 
+     @Override
+-    public boolean destroyBlock(final BlockPos pos, boolean dropResources, final @Nullable Entity breaker, final int updateLimit) { // Paper - make dropResources non-final
++    public boolean destroyBlock(final BlockPos pos, boolean dropResources, final @Nullable Entity breaker, final int updateLimit) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("destroy block", () -> this.destroyBlock(pos, dropResources, breaker, updateLimit)); // MSHL - Region ticking // Paper - make dropResources non-final
+         BlockState blockState = this.getBlockState(pos);
+         if (blockState.isAir()) {
+             return false;
+@@ -1767,6 +1769,7 @@ public abstract void explode(
+ 
+     @Override
+     public @Nullable BlockEntity getBlockEntity(final BlockPos pos) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) return kr.maeshil.mshl.region.RegionTicker.sync("block entity", () -> this.getBlockEntity(pos)); // MSHL - Region ticking
+         kr.maeshil.mshl.spawn.SpawnScout.bailIfScouting(); // MSHL - Parallel mob spawning
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThreadOrAsyncThread((ServerLevel) this, "Cannot read world asynchronously"); // Leaf - SparklyPaper - parallel world ticking
+         // Paper start - Perf: Optimize capturedTileEntities lookup
+@@ -1785,6 +1788,7 @@ public abstract void explode(
+     }
+ 
+     public void setBlockEntity(final BlockEntity blockEntity) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("block entity", () -> this.setBlockEntity(blockEntity)); return; } // MSHL - Region ticking
+         if (org.dreeam.leaf.config.modules.async.SparklyPaperParallelWorldTicking.enabled) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread((ServerLevel) this, "Cannot modify world asynchronously"); // Leaf - SparklyPaper - parallel world ticking
+         BlockPos pos = blockEntity.getBlockPos();
+         if (this.isInValidBounds(pos)) {
+@@ -1799,6 +1803,7 @@ public void setBlockEntity(final BlockEntity blockEntity) {
+     }
+ 
+     public void removeBlockEntity(final BlockPos pos) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("block entity", () -> this.removeBlockEntity(pos)); return; } // MSHL - Region ticking
+         if (this.isInValidBounds(pos)) {
+             this.getChunkAt(pos).removeBlockEntity(pos);
+         }
+@@ -2018,6 +2023,7 @@ public List<Entity> getPushableEntities(final Entity pusher, final AABB bounding
+     public abstract Collection<EnderDragonPart> dragonParts();
+ 
+     public void blockEntityChanged(final BlockPos pos) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("block entity", () -> this.blockEntityChanged(pos)); return; } // MSHL - Region ticking
+         if (this.hasChunkAt(pos)) {
+             this.getChunkAt(pos).markUnsaved();
+         }
+@@ -2146,6 +2152,7 @@ public void createFireworks(
+     public abstract Scoreboard getScoreboard();
+ 
+     public void updateNeighbourForOutputSignal(final BlockPos pos, final Block changedBlock) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) { kr.maeshil.mshl.region.RegionTicker.syncRun("neighbours", () -> this.updateNeighbourForOutputSignal(pos, changedBlock)); return; } // MSHL - Region ticking
+         for (Direction direction : Direction.Plane.HORIZONTAL.faces) { // Pluto - Expose Direction$Plane's faces
+             BlockPos relativePos = pos.relative(direction);
+             if (this.hasChunkAt(relativePos)) {
+diff --git a/net/minecraft/world/level/biome/BiomeManager.java b/net/minecraft/world/level/biome/BiomeManager.java
+index 9ff115a7343666c00b6f26f48495f6d265d7ec79..48f2d205dddd3dd12abf3e497b981ae823209262 100644
+--- a/net/minecraft/world/level/biome/BiomeManager.java
++++ b/net/minecraft/world/level/biome/BiomeManager.java
+@@ -57,7 +57,7 @@ public Holder<Biome> getBiome(final BlockPos pos) {
+     }
+     // Leaf start - cache getBiome
+     public Holder<Biome> getBiomeCached(final net.minecraft.world.level.chunk.@org.jspecify.annotations.Nullable LevelChunk chunk, final BlockPos pos) {
+-        if (biomeCache == null) {
++        if (biomeCache == null || Thread.currentThread() instanceof kr.maeshil.mshl.region.RegionThread || kr.maeshil.mshl.spawn.SpawnScout.isWorker()) { // MSHL - the cache is not thread safe
+             return getBiome(pos);
+         }
+         int xMinus2 = pos.getX() - 2;

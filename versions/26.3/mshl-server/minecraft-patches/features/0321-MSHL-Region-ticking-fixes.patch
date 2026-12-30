@@ -1,0 +1,170 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 05:40:36 +0000
+Subject: [PATCH] MSHL - Region ticking fixes
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+index 89141ee2d20729585e9b2d49f469e64b4ec19db6..c804da347639ad9eac73da904f5b32b46270c55e 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+@@ -394,26 +394,33 @@ protected EntityCollectionBySection initClass(final Class<? extends Entity> claz
+         return ret;
+     }
+ 
+-    public <T extends Entity> void getEntities(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
+-                                               final Predicate<? super T> predicate) {
++    // MSHL start - Region ticking - this map is filled while searching, and two regions may search the chunks between them at once
++    private EntityCollectionBySection mshl$byClass(final Class<? extends Entity> clazz) {
++        if (kr.maeshil.mshl.region.RegionTicker.sharing()) {
++            synchronized (this.entitiesByClass) {
++                return this.mshl$byClass0(clazz);
++            }
++        }
++        return this.mshl$byClass0(clazz);
++    }
++
++    private EntityCollectionBySection mshl$byClass0(final Class<? extends Entity> clazz) {
+         EntityCollectionBySection collection = this.entitiesByClass.get(clazz);
+-        if (collection != null) {
+-            collection.getEntities(except, box, (List)into, (Predicate)predicate);
+-        } else {
++        if (collection == null) {
+             this.entitiesByClass.put(clazz, collection = this.initClass(clazz));
+-            collection.getEntities(except, box, (List)into, (Predicate)predicate);
+         }
++        return collection;
++    }
++    // MSHL end - Region ticking
++
++    public <T extends Entity> void getEntities(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
++                                               final Predicate<? super T> predicate) {
++        this.mshl$byClass(clazz).getEntities(except, box, (List)into, (Predicate)predicate); // MSHL - Region ticking
+     }
+ 
+     public <T extends Entity> boolean getEntities(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
+                                                   final Predicate<? super T> predicate, final int maxCount) {
+-        EntityCollectionBySection collection = this.entitiesByClass.get(clazz);
+-        if (collection != null) {
+-            return collection.getEntitiesLimited(except, box, (List)into, (Predicate)predicate, maxCount);
+-        } else {
+-            this.entitiesByClass.put(clazz, collection = this.initClass(clazz));
+-            return collection.getEntitiesLimited(except, box, (List)into, (Predicate)predicate, maxCount);
+-        }
++        return this.mshl$byClass(clazz).getEntitiesLimited(except, box, (List)into, (Predicate)predicate, maxCount); // MSHL - Region ticking
+     }
+ 
+     private static final class BasicEntityList<E extends Entity> {
+diff --git a/net/minecraft/world/entity/ai/attributes/AttributeSupplier.java b/net/minecraft/world/entity/ai/attributes/AttributeSupplier.java
+index 444ecf92bc521769611b62f649ab14f8fa65ab2c..0c83b31f035906a9dc17f8f8f6f0b51cb036a64e 100644
+--- a/net/minecraft/world/entity/ai/attributes/AttributeSupplier.java
++++ b/net/minecraft/world/entity/ai/attributes/AttributeSupplier.java
+@@ -12,6 +12,7 @@ public class AttributeSupplier {
+ 
+     private AttributeSupplier(final Map<Holder<Attribute>, AttributeInstance> instances) {
+         this.instances = new org.dreeam.leaf.util.map.AttributeInstanceArrayMap(instances); // Leaf - optimize attribute
++        this.instances.values().forEach(AttributeInstance::getValue); // MSHL - Region ticking - shared by all entities of a type, so do not calculate the value while reading it
+     }
+ 
+     public AttributeInstance getAttributeInstance(final Holder<Attribute> attribute) {
+diff --git a/net/minecraft/world/entity/ai/sensing/Sensor.java b/net/minecraft/world/entity/ai/sensing/Sensor.java
+index c321c01148b0c92d8c2c17bb8c8b460586653107..3c5c3d3aaaf4fc7da3e876d89194b5d6a82f2d32 100644
+--- a/net/minecraft/world/entity/ai/sensing/Sensor.java
++++ b/net/minecraft/world/entity/ai/sensing/Sensor.java
+@@ -13,16 +13,16 @@
+ public abstract class Sensor<E extends LivingEntity> {
+     private static final int DEFAULT_SCAN_RATE = 20;
+     private static final int DEFAULT_TARGETING_RANGE = 16;
+-    private static final TargetingConditions TARGET_CONDITIONS = TargetingConditions.forNonCombat().range(16.0);
+-    private static final TargetingConditions TARGET_CONDITIONS_IGNORE_INVISIBILITY_TESTING = TargetingConditions.forNonCombat()
++    private static final TargetingConditions TARGET_CONDITIONS = TargetingConditions.forNonCombat().mshl$shared().range(16.0);
++    private static final TargetingConditions TARGET_CONDITIONS_IGNORE_INVISIBILITY_TESTING = TargetingConditions.forNonCombat().mshl$shared()
+         .range(16.0)
+         .ignoreInvisibilityTesting();
+-    private static final TargetingConditions ATTACK_TARGET_CONDITIONS = TargetingConditions.forCombat().range(16.0);
+-    private static final TargetingConditions ATTACK_TARGET_CONDITIONS_IGNORE_INVISIBILITY_TESTING = TargetingConditions.forCombat()
++    private static final TargetingConditions ATTACK_TARGET_CONDITIONS = TargetingConditions.forCombat().mshl$shared().range(16.0);
++    private static final TargetingConditions ATTACK_TARGET_CONDITIONS_IGNORE_INVISIBILITY_TESTING = TargetingConditions.forCombat().mshl$shared()
+         .range(16.0)
+         .ignoreInvisibilityTesting();
+-    private static final TargetingConditions ATTACK_TARGET_CONDITIONS_IGNORE_LINE_OF_SIGHT = TargetingConditions.forCombat().range(16.0).ignoreLineOfSight();
+-    private static final TargetingConditions ATTACK_TARGET_CONDITIONS_IGNORE_INVISIBILITY_AND_LINE_OF_SIGHT = TargetingConditions.forCombat()
++    private static final TargetingConditions ATTACK_TARGET_CONDITIONS_IGNORE_LINE_OF_SIGHT = TargetingConditions.forCombat().mshl$shared().range(16.0).ignoreLineOfSight();
++    private static final TargetingConditions ATTACK_TARGET_CONDITIONS_IGNORE_INVISIBILITY_AND_LINE_OF_SIGHT = TargetingConditions.forCombat().mshl$shared()
+         .range(16.0)
+         .ignoreLineOfSight()
+         .ignoreInvisibilityTesting();
+diff --git a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
+index 9ba1e6220c73b41b99834e3c0381a88d53c1d92f..cea90ad275b7f574960683e95e1eb0632cd6feb3 100644
+--- a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
++++ b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
+@@ -29,14 +29,27 @@ public static TargetingConditions forNonCombat() {
+ 
+     public TargetingConditions copy() {
+         TargetingConditions clone = this.isCombat ? forCombat() : forNonCombat();
+-        clone.range = this.range;
++        clone.range = this.mshl$range(); // MSHL - Region ticking
+         clone.checkLineOfSight = this.checkLineOfSight;
+         clone.testInvisible = this.testInvisible;
+         clone.selector = this.selector;
+         return clone;
+     }
+ 
++    // MSHL start - Region ticking - shared conditions whose range is set again before every use need a range for every thread
++    private double @Nullable [] mshl$ranges;
++
++    public TargetingConditions mshl$shared() {
++        if (kr.maeshil.mshl.region.RegionTicker.isEnabled()) this.mshl$ranges = new double[org.dreeam.leaf.config.modules.async.RegionTicking.threads];
++        return this;
++    }
++
++    private double mshl$range() {
++        return this.mshl$ranges != null && Thread.currentThread() instanceof kr.maeshil.mshl.region.RegionThread thread ? this.mshl$ranges[thread.index] : this.range;
++    }
++    // MSHL end - Region ticking
+     public TargetingConditions range(final double range) {
++        if (this.mshl$ranges != null && Thread.currentThread() instanceof kr.maeshil.mshl.region.RegionThread thread) { this.mshl$ranges[thread.index] = range; return this; } // MSHL - Region ticking
+         this.range = range;
+         return this;
+     }
+@@ -82,10 +95,11 @@ public boolean test(final ServerLevel level, final @Nullable LivingEntity target
+                 return false;
+             }
+ 
+-            if (this.range > 0.0) {
++            final double followRangeRaw = this.mshl$range(); // MSHL - Region ticking
++            if (followRangeRaw > 0.0) { // MSHL - Region ticking
+                 double distanceToSqr = targeter.distanceToSqr(target.getX(), target.getY(), target.getZ());
+                 // Gale start - Airplane - check targeting range before getting visibility
+-                double followRangeRaw = this.range;
++                
+                 // Visibility is clamped to 10 in 26.3; retain the minimum targeting distance as well.
+                 double maximumVisibilityDistance = Math.max(followRangeRaw * (this.testInvisible ? net.minecraft.world.item.component.MobVisibility.MAX_VISIBILITY : 1.0), 2.0);
+                 if (distanceToSqr > maximumVisibilityDistance * maximumVisibilityDistance) {
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index 92d110896df0968c9588b46c1edbdab2b82b68a9..9fe505250a4cd288c46f147336802e73d00c8def 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -1042,11 +1042,11 @@ public final LevelChunk getChunk(final int chunkX, final int chunkZ) { // Paper
+ 
+     // Leaf start - thread unsafe chunk map
+     public final @Nullable LevelChunk getChunkAtIfLoadedUnchecked(final int x, final int z) {
+-        return ((ServerLevel) this).getChunkSource().fullChunksNonSync.get(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x, z));
++        return ((ServerLevel) this).getChunkSource().getChunkAtIfLoadedImmediately(x, z); // MSHL - Region ticking - only the main thread may use the unsafe map
+     }
+ 
+     public final @Nullable BlockState getBlockStateIfLoadedUnchecked(final int x, final int y, final int z) {
+-        LevelChunk chunk = ((ServerLevel) this).getChunkSource().fullChunksNonSync.get(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x >> 4, z >> 4));
++        LevelChunk chunk = ((ServerLevel) this).getChunkSource().getChunkAtIfLoadedImmediately(x >> 4, z >> 4); // MSHL - Region ticking - only the main thread may use the unsafe map
+         return chunk == null ? null : chunk.getBlockStateFinal(x, y, z);
+     }
+     // Leaf end - thread unsafe chunk map
+@@ -1419,7 +1419,7 @@ public FluidState getFluidState(final BlockPos pos) {
+ 
+     // Leaf start - optimize fluid state access
+     public final @Nullable FluidState getFluidStateIfLoadedUnchecked(final int x, final int y, final int z) {
+-        LevelChunk chunkAt = ((ServerLevel) this).getChunkSource().fullChunksNonSync.get(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x >> 4, z >> 4));
++        LevelChunk chunkAt = ((ServerLevel) this).getChunkSource().getChunkAtIfLoadedImmediately(x >> 4, z >> 4); // MSHL - Region ticking - only the main thread may use the unsafe map
+         return chunkAt == null ? null : chunkAt.getFluidStateFinal(x, y, z);
+     }
+     // Leaf end - optimize fluid state access
