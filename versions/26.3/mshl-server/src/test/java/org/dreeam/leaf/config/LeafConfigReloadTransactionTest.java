@@ -37,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LeafConfigReloadTransactionTest {
 
     private static final Path CONFIG = Path.of("config");
-    private static final Path GLOBAL = CONFIG.resolve("leaf-global.yml");
+    private static final Path GLOBAL = CONFIG.resolve("mshl.yml");
     private static final Path DEFAULTS = CONFIG.resolve("leaf-world-defaults.yml");
     private static final Path WORLDS = Path.of("reload-test-worlds");
     private static final String ICE = "gameplay-mechanisms.ice-and-snow-chance";
@@ -215,7 +215,7 @@ class LeafConfigReloadTransactionTest {
 
         assertEquals(11, IceAndSnowChance.rawIceAndSnowChance);
         assertTrue(report.hasAccessDenied());
-        assertTrue(report.describe().contains("leaf-global.yml"), report.describe());
+        assertTrue(report.describe().contains("mshl.yml"), report.describe());
     }
 
     // ---- World overrides

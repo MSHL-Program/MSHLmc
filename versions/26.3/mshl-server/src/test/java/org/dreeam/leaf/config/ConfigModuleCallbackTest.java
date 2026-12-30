@@ -174,24 +174,14 @@ class ConfigModuleCallbackTest {
         assertEquals(Math.max(Math.min(Runtime.getRuntime().availableProcessors() / 2, 4), 1), MultithreadedTracker.threads);
     }
 
+    /** MSHL은 월드마다 스레드를 나누지 않으므로, 설정 파일에 켜 두어도 켜지면 안 됩니다. */
     @Test
-    void parallelWorldTickingKeepsOptionsAndDerivesThreads() throws Exception {
+    void parallelWorldTickingCannotBeEnabled() throws Exception {
         resetSnapshots();
-        boolean enabled = SparklyPaperParallelWorldTicking.enabled;
-        try {
-            SparklyPaperParallelWorldTicking module = new SparklyPaperParallelWorldTicking();
-            bind(module, load("async:\n  parallel-world-ticking:\n    enabled: true\n    threads: -1\n    disable-hard-throw: true\n"));
-            assertEquals(-1, SparklyPaperParallelWorldTicking.rawThreads);
-            assertEquals(8, SparklyPaperParallelWorldTicking.threads);
-            assertTrue(SparklyPaperParallelWorldTicking.disableHardThrow);
-
-            resetSnapshots();
-            bind(module, load("async:\n  parallel-world-ticking:\n    enabled: false\n    threads: 4\n"));
-            assertEquals(4, SparklyPaperParallelWorldTicking.rawThreads);
-            assertEquals(0, SparklyPaperParallelWorldTicking.threads);
-        } finally {
-            SparklyPaperParallelWorldTicking.enabled = enabled;
-        }
+        bind(new SparklyPaperParallelWorldTicking(), load("async:\n  parallel-world-ticking:\n    enabled: true\n    threads: 4\n    disable-hard-throw: true\n"));
+        assertFalse(SparklyPaperParallelWorldTicking.enabled);
+        assertEquals(0, SparklyPaperParallelWorldTicking.threads);
+        assertFalse(SparklyPaperParallelWorldTicking.disableHardThrow);
     }
 
     @Test

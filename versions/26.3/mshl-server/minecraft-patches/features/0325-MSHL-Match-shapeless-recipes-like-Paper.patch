@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MSHL <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 13:47:55 +0000
+Subject: [PATCH] MSHL - Match shapeless recipes like Paper
+
+
+diff --git a/net/minecraft/world/item/crafting/ShapelessRecipe.java b/net/minecraft/world/item/crafting/ShapelessRecipe.java
+index 431316a2d2f1e14cdf2edc7bf414b00416de645e..d7000ed84d9a804451985c9a6bf7f1b840ba05b6 100644
+--- a/net/minecraft/world/item/crafting/ShapelessRecipe.java
++++ b/net/minecraft/world/item/crafting/ShapelessRecipe.java
+@@ -79,11 +79,28 @@ protected PlacementInfo createPlacementInfo() {
+         return PlacementInfo.create(this.ingredients);
+     }
+ 
++    // MSHL start - Match shapeless recipes like Paper
++    private boolean mshl$hasPluginIngredient() {
++        for (Ingredient ingredient : this.ingredients) {
++            if (ingredient.isExact() || ingredient.stackPredicate != null) {
++                return true;
++            }
++        }
++        return false;
++    }
++    // MSHL end - Match shapeless recipes like Paper
++
+     @Override
+     public boolean matches(final CraftingInput input, final Level level) {
+         // Gale start - Airplane - simpler ShapelessRecipe comparison for vanilla
+-        if (!this.isBukkit) {
+-            List<Ingredient> ingredients = com.google.common.collect.Lists.newArrayList(this.ingredients.toArray(new Ingredient[0]));
++        // MSHL start - Match shapeless recipes like Paper
++        // 재료 종류가 겹치면 앞에서부터 고르는 방법은 만들 수 있는 조합도 놓칩니다. 답이 확실할 때만 여기서 끝내고 나머지는 Paper의 계산에 맡깁니다.
++        if (input.ingredientCount() != this.ingredients.size()) {
++            return false;
++        }
++        if (!this.isBukkit && !this.mshl$hasPluginIngredient()) {
++            List<Ingredient> ingredients = com.google.common.collect.Lists.newArrayList(this.ingredients);
++            boolean unsure = false;
+ 
+             inventory:
+             for (int index = 0; index < input.size(); index++) {
+@@ -97,12 +114,21 @@ public boolean matches(final CraftingInput input, final Level level) {
+                         }
+                     }
+ 
++                    for (Ingredient ingredient : this.ingredients) {
++                        if (ingredient.test(itemStack)) {
++                            unsure = true;
++                            break inventory;
++                        }
++                    }
+                     return false;
+                 }
+             }
+ 
+-            return ingredients.isEmpty();
++            if (!unsure) {
++                return true;
++            }
+         }
++        // MSHL end - Match shapeless recipes like Paper
+         // Gale end - Airplane - simpler ShapelessRecipe comparison for vanilla
+         // Paper start - Improve exact choice recipe ingredients & unwrap ternary
+         if (input.ingredientCount() != this.ingredients.size()) {

@@ -172,7 +172,7 @@ class LeafWorldOverrideMigrationTest {
     void everyWorldIsMigratedByItsOwnVersion() throws Exception {
         // The global configuration is already current; a world loaded later still has its old version.
         Files.createDirectories(CONFIG);
-        Files.writeString(CONFIG.resolve("leaf-global.yml"), "config-version: '3.1'\n");
+        Files.writeString(CONFIG.resolve("mshl.yml"), "config-version: '3.1'\n");
         startConfig();
         Path current = world("a");
         Path old = world("b");
@@ -266,7 +266,7 @@ class LeafWorldOverrideMigrationTest {
     @Test
     void leafRenameInAnExistingCategorySurvivesBindingAndSaving() throws Exception {
         Files.createDirectories(CONFIG);
-        Files.writeString(CONFIG.resolve("leaf-global.yml"), "config-version: '3.0'\nperformance:\n  optimise-block-entities: false\n");
+        Files.writeString(CONFIG.resolve("mshl.yml"), "config-version: '3.0'\nperformance:\n  optimise-block-entities: false\n");
 
         startConfig();
 
@@ -335,10 +335,10 @@ class LeafWorldOverrideMigrationTest {
         startConfig();
         saveStartupFiles();
 
-        List<String> global = keys(CONFIG.resolve("leaf-global.yml"));
+        List<String> global = keys(CONFIG.resolve("mshl.yml"));
         assertEquals(GLOBAL_ROOTS, roots(global));
         assertCategoriesSorted(global);
-        assertTrue(Files.readString(CONFIG.resolve("leaf-global.yml")).strip().startsWith("# Leaf"));
+        assertTrue(Files.readString(CONFIG.resolve("mshl.yml")).strip().startsWith("# MSHL"));
 
         List<String> defaults = keys(CONFIG.resolve("leaf-world-defaults.yml"));
         assertEquals(List.of("config-version", "performance", "fixes", "gameplay-mechanisms"), roots(defaults));
@@ -349,7 +349,7 @@ class LeafWorldOverrideMigrationTest {
     void galeMigratedFilesAreSavedInTheFreshLayout() throws Exception {
         startConfig();
         saveStartupFiles();
-        List<String> freshGlobal = keys(CONFIG.resolve("leaf-global.yml"));
+        List<String> freshGlobal = keys(CONFIG.resolve("mshl.yml"));
         List<String> freshDefaults = keys(CONFIG.resolve("leaf-world-defaults.yml"));
         clean();
 
@@ -369,9 +369,9 @@ class LeafWorldOverrideMigrationTest {
         saveStartupFiles();
 
         // Already the first save after the migration has the layout of a fresh file
-        assertEquals(freshGlobal, keys(CONFIG.resolve("leaf-global.yml")));
+        assertEquals(freshGlobal, keys(CONFIG.resolve("mshl.yml")));
         // The header is written above the version, at the top of the file
-        assertTrue(Files.readString(CONFIG.resolve("leaf-global.yml")).strip().startsWith("# Leaf"));
+        assertTrue(Files.readString(CONFIG.resolve("mshl.yml")).strip().startsWith("# MSHL"));
         assertEquals(false, ConfigFile.loadConfig(CONFIG.resolve("leaf-world-defaults.yml").toFile()).get("performance.save-fireworks"));
         assertEquals(freshDefaults, keys(CONFIG.resolve("leaf-world-defaults.yml")));
         BookWriting.enabled = true;
@@ -383,13 +383,13 @@ class LeafWorldOverrideMigrationTest {
     void reloadedRenameIsSavedInTheFreshLayout() throws Exception {
         startConfig();
         saveStartupFiles();
-        List<String> fresh = keys(CONFIG.resolve("leaf-global.yml"));
+        List<String> fresh = keys(CONFIG.resolve("mshl.yml"));
 
         // A renamed option is set by the migration before the modules are bound
-        Files.writeString(CONFIG.resolve("leaf-global.yml"), "performance:\n  optimise-block-entities: false\nconfig-version: '3.0'\n");
+        Files.writeString(CONFIG.resolve("mshl.yml"), "performance:\n  optimise-block-entities: false\nconfig-version: '3.0'\n");
         LeafConfig.reloadConfigs(List.of());
 
-        assertEquals(fresh, keys(CONFIG.resolve("leaf-global.yml")));
+        assertEquals(fresh, keys(CONFIG.resolve("mshl.yml")));
         assertFalse(org.dreeam.leaf.config.modules.opt.OptimizeBlockEntities.enabled);
         org.dreeam.leaf.config.modules.opt.OptimizeBlockEntities.enabled = true;
     }

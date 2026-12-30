@@ -87,7 +87,7 @@ class GaleArchiveTest {
         assertEquals(1, backups().size());
         assertTrue(Files.isRegularFile(backups().get(0).resolve("gale-global.yml")));
         assertTrue(Files.isRegularFile(backups().get(0).resolve("gale-world-defaults.yml")));
-        assertTrue(Files.isRegularFile(CONFIG.resolve("leaf-global.yml")));
+        assertTrue(Files.isRegularFile(CONFIG.resolve("mshl.yml")));
         assertFalse(LeafConfig.worldDefaultsConfig().saveFireworks.enabled);
     }
 

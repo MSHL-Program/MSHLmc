@@ -133,7 +133,7 @@ public final class GaleConfigMigration {
         if (configDirectory == null) {
             return;
         }
-        boolean archived = archiveIfSaved(report, "leaf-global.yml", GLOBAL_FILE);
+        boolean archived = archiveIfSaved(report, "mshl.yml", GLOBAL_FILE);
         archived |= archiveIfSaved(report, "leaf-world-defaults.yml", WORLD_DEFAULTS_FILE);
         if (archived) {
             warnMigrated();

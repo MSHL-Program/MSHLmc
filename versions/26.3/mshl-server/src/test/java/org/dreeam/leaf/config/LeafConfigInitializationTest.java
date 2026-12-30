@@ -78,7 +78,7 @@ class LeafConfigInitializationTest {
         LeafConfig.loadConfig();
 
         // The files are written once the server has finished loading its registries.
-        assertFalse(Files.exists(CONFIG.resolve("leaf-global.yml")));
+        assertFalse(Files.exists(CONFIG.resolve("mshl.yml")));
         assertFalse(Files.exists(CONFIG.resolve("leaf-world-defaults.yml")));
         assertTrue(LeafConfig.globalConfig().configFile.contains("config-version"));
         assertTrue(LeafConfig.worldDefaultsConfig() != null);
@@ -87,11 +87,11 @@ class LeafConfigInitializationTest {
     @Test
     void invalidScalarStopsStartupAndCreatesNothing() throws Exception {
         Files.createDirectories(CONFIG);
-        Files.writeString(CONFIG.resolve("leaf-global.yml"), "config-version: '3.1'\nasync:\n  parallel-world-ticking:\n    threads: abc\n");
+        Files.writeString(CONFIG.resolve("mshl.yml"), "config-version: '3.1'\nasync:\n  async-entity-tracker:\n    threads: abc\n");
 
         IllegalStateException exception = loadFailure();
-        assertTrue(messages(exception).contains("async.parallel-world-ticking.threads"), messages(exception));
-        assertTrue(messages(exception).contains("leaf-global.yml"), messages(exception));
+        assertTrue(messages(exception).contains("async.async-entity-tracker.threads"), messages(exception));
+        assertTrue(messages(exception).contains("mshl.yml"), messages(exception));
         assertFalse(Files.exists(CONFIG.resolve("leaf-world-defaults.yml")));
     }
 
@@ -103,7 +103,7 @@ class LeafConfigInitializationTest {
 
         IllegalStateException exception = loadFailure();
         assertInstanceOf(IOException.class, exception.getCause());
-        assertFalse(Files.exists(CONFIG.resolve("leaf-global.yml")));
+        assertFalse(Files.exists(CONFIG.resolve("mshl.yml")));
         assertArrayEquals(malformed, Files.readAllBytes(CONFIG.resolve("leaf-world-defaults.yml")));
     }
 
@@ -162,7 +162,7 @@ class LeafConfigInitializationTest {
         LeafConfig.loadConfig();
         LeafConfig.loadAfterBootstrap();
 
-        Path global = CONFIG.resolve("leaf-global.yml");
+        Path global = CONFIG.resolve("mshl.yml");
         assertTrue(Files.isRegularFile(global));
         assertTrue(Files.isRegularFile(CONFIG.resolve("leaf-world-defaults.yml")));
         String yaml = Files.readString(global);
@@ -173,7 +173,7 @@ class LeafConfigInitializationTest {
     @Test
     void defaultsThatCannotBeSavedKeepTheirOwnVersionAndDoNotHoldBackTheGlobalFile() throws Exception {
         Files.createDirectories(CONFIG);
-        Path global = CONFIG.resolve("leaf-global.yml");
+        Path global = CONFIG.resolve("mshl.yml");
         Path defaults = CONFIG.resolve("leaf-world-defaults.yml");
         Files.writeString(global, "config-version: '3.0'\n");
         String defaultsContent = "config-version: '3.0'\nperformance:\n  save-fireworks: false\n";
